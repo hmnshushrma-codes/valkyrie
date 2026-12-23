@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/valkyrie-sorter/valkyrie/internal/muninn"
 	"github.com/valkyrie-sorter/valkyrie/internal/pathsafe"
 	"github.com/valkyrie-sorter/valkyrie/internal/plan"
 	"github.com/valkyrie-sorter/valkyrie/internal/storage"
@@ -64,11 +65,20 @@ type Options struct {
 	RunsDir      string
 	Storage      storage.Storage // defaults to storage.Local
 	Progress     func(Progress)
+	History      Recorder // optional long-term memory (Muninn)
 
 	// For tests: called at each step; a non-nil error stops the run at
 	// once, as if the process had died, with no clean-up.
 	hook      func(step string, row int) error
 	chunkSize int
+}
+
+// Recorder keeps the long-term history of verified copies. The journal stays
+// the source of truth: SyncRun rebuilds a run's history from it, so a
+// history write lost to a crash is repaired on resume.
+type Recorder interface {
+	FileCopied(run muninn.RunRecord, f muninn.CopiedFile) error
+	SyncRun(run muninn.RunRecord, files []muninn.CopiedFile) error
 }
 
 // Report is the outcome of a run.
@@ -97,6 +107,8 @@ type applier struct {
 	listing map[string]map[string]bool // folder -> name keys, for case-insensitive clash checks
 	report  *Report
 	chunk   int
+
+	historyWarned bool
 }
 
 type crash struct{ err error }
@@ -155,16 +167,64 @@ func Apply(ctx context.Context, opt Options) (*Report, error) {
 	defer a.j.close()
 	a.report.RunID = a.id
 
+	if err := a.syncHistory(muninn.RunRunning); err != nil {
+		return nil, err
+	}
 	err = a.run()
 	a.report.Rows = a.rows
 	if err != nil {
+		if !errors.As(err, new(crash)) {
+			// A real crash cannot do this; resume repairs the history.
+			_ = a.syncHistory(muninn.RunInterrupted)
+		}
 		return a.report, err
 	}
 	if err := a.j.write(Record{Op: opEnd}); err != nil {
 		return a.report, err
 	}
+	if err := a.syncHistory(muninn.RunFinished); err != nil {
+		return a.report, err
+	}
 	a.report.ResultPath, err = writeResult(opt.RunsDir, a.id, a.rows)
 	return a.report, err
+}
+
+func (a *applier) runRecord(status string) muninn.RunRecord {
+	r := muninn.RunRecord{
+		ID: a.id, Source: a.roots.Source, Dest: a.roots.Dest, ManifestSHA: a.state.start.ManifestSHA,
+		Status: status, Failed: a.report.Failed, Skipped: a.report.Skipped,
+	}
+	if !a.state.start.Time.IsZero() {
+		r.StartedAt = a.state.start.Time.UTC().Format(time.RFC3339)
+	}
+	for _, st := range a.state.rows {
+		if st.done != nil {
+			r.Copied++
+		}
+	}
+	return r
+}
+
+// syncHistory rewrites this run's history from the journal.
+func (a *applier) syncHistory(status string) error {
+	if a.opt.History == nil {
+		return nil
+	}
+	var files []muninn.CopiedFile
+	for n, st := range a.state.rows {
+		if st.done == nil || n < 1 || n > len(a.rows) {
+			continue
+		}
+		state := muninn.FilePresent
+		if st.changed {
+			state = muninn.FileChanged
+		}
+		files = append(files, muninn.CopiedFile{Source: a.rows[n-1].Source, Dest: st.done.Path, Hash: st.done.Hash, Size: st.done.Size, State: state})
+	}
+	if err := a.opt.History.SyncRun(a.runRecord(status), files); err != nil {
+		return fmt.Errorf("updating Muninn's history: %w", err)
+	}
+	return nil
 }
 
 func newRunID() string {
@@ -204,8 +264,13 @@ func (a *applier) openRun(manifestSHA string) error {
 	if a.j, err = createJournal(p); err != nil {
 		return err
 	}
-	a.state = &runState{rows: make(map[int]*rowState), mode: modeRename}
-	return a.j.write(Record{Op: opStart, Run: a.id, ManifestSHA: manifestSHA, Source: a.roots.Source, Dest: a.roots.Dest})
+	start := Record{Op: opStart, Run: a.id, ManifestSHA: manifestSHA, Source: a.roots.Source, Dest: a.roots.Dest}
+	if err := a.j.write(start); err != nil {
+		return err
+	}
+	start.Time = time.Now().UTC()
+	a.state = &runState{start: start, rows: make(map[int]*rowState), mode: modeRename}
+	return nil
 }
 
 // inDest reports whether a journal path is a file Valkyrie may touch.
@@ -283,6 +348,17 @@ func (a *applier) done(n int, final string, e plan.Entry) error {
 	st := a.state.row(n)
 	st.done = &Record{Op: opDone, Row: n, Path: final, Hash: e.Hash, Size: e.Size}
 	st.temp, st.create, st.created = "", "", false
+	// The copy is in place and verified: only now does it enter the history.
+	if err := a.hook("before-history", n); err != nil {
+		return err
+	}
+	if a.opt.History != nil {
+		f := muninn.CopiedFile{Source: e.Source, Dest: final, Hash: e.Hash, Size: e.Size, State: muninn.FilePresent}
+		if err := a.opt.History.FileCopied(a.runRecord(muninn.RunRunning), f); err != nil && !a.historyWarned {
+			a.historyWarned = true
+			a.report.Warnings = append(a.report.Warnings, "could not update Muninn's history ("+err.Error()+"); it will be repaired at the end of the run")
+		}
+	}
 	return nil
 }
 

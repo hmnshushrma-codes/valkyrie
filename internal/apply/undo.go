@@ -9,7 +9,9 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
+	"github.com/valkyrie-sorter/valkyrie/internal/muninn"
 	"github.com/valkyrie-sorter/valkyrie/internal/pathsafe"
 )
 
@@ -25,7 +27,7 @@ type UndoReport struct {
 // Undo removes the files a run created, but only those still matching the
 // hash recorded when they were copied. Folders the run created are removed
 // if they are empty. It never touches anything the journal does not list.
-func Undo(ctx context.Context, runsDir, runID string) (*UndoReport, error) {
+func Undo(ctx context.Context, runsDir, runID string, history Recorder) (*UndoReport, error) {
 	p, err := journalPath(runsDir, runID)
 	if err != nil {
 		return nil, err
@@ -127,7 +129,42 @@ func Undo(ctx context.Context, runsDir, runID string) (*UndoReport, error) {
 			}
 		}
 	}
-	return rep, j.write(Record{Op: opUndone})
+	if err := j.write(Record{Op: opUndone}); err != nil {
+		return rep, err
+	}
+	return rep, syncUndone(p, history)
+}
+
+// syncUndone rewrites the run's history from the journal after an undo:
+// removed files are marked removed, edited ones changed.
+func syncUndone(journalFile string, history Recorder) error {
+	if history == nil {
+		return nil
+	}
+	recs, err := loadJournal(journalFile)
+	if err != nil {
+		return err
+	}
+	s := replay(recs)
+	run := muninn.RunRecord{
+		ID: s.start.Run, Source: s.start.Source, Dest: s.start.Dest, ManifestSHA: s.start.ManifestSHA,
+		Status: muninn.RunUndone, StartedAt: s.start.Time.UTC().Format(time.RFC3339),
+	}
+	var files []muninn.CopiedFile
+	for _, st := range s.rows {
+		if st.done == nil {
+			continue
+		}
+		state := muninn.FilePresent
+		if st.changed {
+			state = muninn.FileChanged
+		}
+		files = append(files, muninn.CopiedFile{Dest: st.done.Path, Hash: st.done.Hash, Size: st.done.Size, State: state})
+	}
+	if err := history.SyncRun(run, files); err != nil {
+		return fmt.Errorf("updating Muninn's history: %w", err)
+	}
+	return nil
 }
 
 func removeIfPresent(j *journal, n int, p string) error {

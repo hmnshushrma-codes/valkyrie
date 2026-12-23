@@ -13,6 +13,7 @@ import (
 
 func setup(t *testing.T) (src, dst, base string) {
 	base = t.TempDir()
+	t.Setenv("VALKYRIE_HOME", filepath.Join(base, "home"))
 	src = filepath.Join(base, "src")
 	dst = filepath.Join(base, "dst")
 	if err := os.MkdirAll(filepath.Join(src, "sub"), 0o755); err != nil {
@@ -127,5 +128,71 @@ func TestApplyAndUndoCLI(t *testing.T) {
 	}
 	if _, err := os.Stat(dst); !os.IsNotExist(err) {
 		t.Fatal("undo left the destination folder")
+	}
+}
+
+func TestMemoryLearnListForget(t *testing.T) {
+	src, dst, base := setup(t)
+	if err := os.WriteFile(filepath.Join(src, "IMG_1.cr3"), []byte("raw"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Not confirmed: nothing saved.
+	if code, _, _ := runCLI("memory", "learn", "--name", "IMG_1.cr3", "--category", "Raw"); code == 0 {
+		t.Fatal("saved without confirmation")
+	}
+	_, out, _ := runCLI("memory")
+	if !strings.Contains(out, "Learned rules:\n  none") {
+		t.Fatalf("memory: %s", out)
+	}
+	if code, out, errs := runCLI("memory", "learn", "--name", "IMG_1.cr3", "--category", "Raw", "--yes"); code != 0 || !strings.Contains(out, "learned rule 1") {
+		t.Fatalf("learn: %s %s", out, errs)
+	}
+	m := filepath.Join(base, "m.csv")
+	if code, _, errs := runCLI("scan", "--source", src, "--dest", dst, "--out", m); code != 0 {
+		t.Fatal(errs)
+	}
+	rows, _ := plan.ReadFile(m)
+	found := false
+	for _, r := range rows {
+		if strings.HasSuffix(r.Source, "IMG_1.cr3") {
+			found = strings.Contains(r.Destination, filepath.Join("Raw", "")) && strings.Contains(r.Reason, "Raw by learned rule 1 (ext cr3)")
+		}
+	}
+	if !found {
+		t.Fatalf("learned rule not applied: %+v", rows)
+	}
+	_, out, _ = runCLI("memory")
+	if !strings.Contains(out, ".cr3 files -> Raw") || !strings.Contains(out, ".cr3    Raw          rule") {
+		t.Fatalf("memory: %s", out)
+	}
+	if code, out, errs := runCLI("memory", "forget", "--rule", "1", "--yes"); code != 0 || !strings.Contains(out, "Forgot") {
+		t.Fatalf("forget: %s %s", out, errs)
+	}
+	if code, _, errs := runCLI("memory", "forget", "--rule", "1", "--yes"); code == 0 || !strings.Contains(errs, "no learned rule") {
+		t.Fatalf("forget twice: %s", errs)
+	}
+}
+
+func TestCorruptMemoryStopsScan(t *testing.T) {
+	src, dst, base := setup(t)
+	home := filepath.Join(base, "home")
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	db := filepath.Join(home, "muninn.db")
+	junk := []byte(strings.Repeat("garbage", 1000))
+	if err := os.WriteFile(db, junk, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := filepath.Join(base, "m.csv")
+	code, _, errs := runCLI("scan", "--source", src, "--dest", dst, "--out", m)
+	if code == 0 || !strings.Contains(errs, "damaged") {
+		t.Fatalf("exit %d: %s", code, errs)
+	}
+	if _, err := os.Stat(m); !os.IsNotExist(err) {
+		t.Fatal("manifest written despite a damaged memory")
+	}
+	if b, _ := os.ReadFile(db); string(b) != string(junk) {
+		t.Fatal("damaged database was changed")
 	}
 }

@@ -12,11 +12,13 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/valkyrie-sorter/valkyrie/internal/appdir"
 	"github.com/valkyrie-sorter/valkyrie/internal/apply"
+	"github.com/valkyrie-sorter/valkyrie/internal/muninn"
 	"github.com/valkyrie-sorter/valkyrie/internal/pathsafe"
 	"github.com/valkyrie-sorter/valkyrie/internal/plan"
 	"github.com/valkyrie-sorter/valkyrie/internal/rules"
@@ -29,6 +31,9 @@ Usage:
   valkyrie scan  --source DIR --dest DIR [--rules FILE] [--out FILE]
   valkyrie apply --manifest FILE --source DIR --dest DIR [--yes]
   valkyrie undo  [--run ID] [--yes]
+  valkyrie memory                                  what Valkyrie remembers
+  valkyrie memory learn --name FILE --category CAT [--yes]
+  valkyrie memory forget --rule ID [--yes]
   valkyrie serve
 
 scan writes a manifest (CSV) for you to review. Nothing is copied until you run apply.
@@ -55,6 +60,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		err = cmdApply(ctx, args[1:], stdin, stdout)
 	case "undo":
 		err = cmdUndo(ctx, args[1:], stdin, stdout)
+	case "memory":
+		err = cmdMemory(ctx, args[1:], stdin, stdout)
 	case "serve":
 		err = fmt.Errorf("%s is not built yet", args[0])
 	case "-h", "--help", "help":
@@ -116,9 +123,29 @@ func cmdScan(ctx context.Context, args []string, stdout io.Writer) error {
 		return fmt.Errorf("%s already exists; Valkyrie does not overwrite files", outResolved)
 	}
 
-	res, err := scan.Run(ctx, scan.Options{Source: roots.Source, Dest: roots.Dest, Config: cfg})
+	mem, err := openMemory()
 	if err != nil {
 		return err
+	}
+	defer mem.Close()
+	learned, err := mem.LearnedRules()
+	if err != nil {
+		return err
+	}
+	// Rules file first, then learned rules: both come before file types.
+	cfg.Rules = append(cfg.Rules, learned...)
+	res, err := scan.Run(ctx, scan.Options{Source: roots.Source, Dest: roots.Dest, Config: cfg, History: mem})
+	if err != nil {
+		return err
+	}
+	seen := map[string]string{}
+	for _, it := range res.Items {
+		if it.Action == plan.ActionCopy && it.Category != "" {
+			seen[rules.Ext(filepath.Base(it.Source))] = it.Category
+		}
+	}
+	if err := mem.NoteSeen(seen); err != nil {
+		return fmt.Errorf("updating Muninn: %w", err)
 	}
 	if err := plan.WriteFile(outResolved, res.Entries()); err != nil {
 		return fmt.Errorf("writing manifest: %w", err)
@@ -190,7 +217,12 @@ func cmdApply(ctx context.Context, args []string, stdin io.Reader, stdout io.Wri
 	if err != nil {
 		return err
 	}
-	rep, err := apply.Apply(ctx, apply.Options{ManifestData: data, Source: *source, Dest: *dest, RunsDir: runs})
+	mem, err := openMemory()
+	if err != nil {
+		return err
+	}
+	defer mem.Close()
+	rep, err := apply.Apply(ctx, apply.Options{ManifestData: data, Source: *source, Dest: *dest, RunsDir: runs, History: mem})
 	if rep != nil {
 		if rep.Resumed {
 			fmt.Fprintf(stdout, "Resumed run %s.\n", rep.RunID)
@@ -252,7 +284,12 @@ func cmdUndo(ctx context.Context, args []string, stdin io.Reader, stdout io.Writ
 	if !*yes && !confirm(stdin, stdout, fmt.Sprintf("Remove the files run %s copied, if unchanged?", *id)) {
 		return errors.New("cancelled; nothing was removed")
 	}
-	rep, err := apply.Undo(ctx, runs, *id)
+	mem, err := openMemory()
+	if err != nil {
+		return err
+	}
+	defer mem.Close()
+	rep, err := apply.Undo(ctx, runs, *id, mem)
 	if rep != nil {
 		fmt.Fprintf(stdout, "Removed: %d files, %d empty folders\n", rep.Removed, rep.DirsRemoved)
 		if rep.Missing > 0 {
@@ -263,4 +300,106 @@ func cmdUndo(ctx context.Context, args []string, stdin io.Reader, stdout io.Writ
 		}
 	}
 	return err
+}
+
+// openMemory opens Muninn. A damaged or newer database stops the command.
+func openMemory() (*muninn.DB, error) {
+	dir, err := appdir.Dir()
+	if err != nil {
+		return nil, err
+	}
+	return muninn.Open(filepath.Join(dir, muninn.FileName))
+}
+
+func cmdMemory(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) error {
+	sub := ""
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		sub, args = args[0], args[1:]
+	}
+	fs := flag.NewFlagSet("memory "+sub, flag.ContinueOnError)
+	fs.SetOutput(stdout)
+	name := fs.String("name", "", "a file name you want sorted differently")
+	category := fs.String("category", "", "the category it belongs in")
+	id := fs.Int64("rule", 0, "learned rule id")
+	yes := fs.Bool("yes", false, "do not ask for confirmation")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	mem, err := openMemory()
+	if err != nil {
+		return err
+	}
+	defer mem.Close()
+	switch sub {
+	case "":
+		return showMemory(ctx, mem, stdout)
+	case "learn":
+		if *name == "" || *category == "" {
+			return errors.New("memory learn needs --name and --category")
+		}
+		s, err := muninn.Suggest(*name, rules.CategoryForExt(rules.Ext(*name)), *category)
+		if err != nil {
+			return err
+		}
+		if !*yes && !confirm(stdin, stdout, s.Describe()+"?") {
+			return errors.New("not saved")
+		}
+		r, err := mem.Confirm(s)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "Saved as learned rule %d.\n", r.ID)
+		return nil
+	case "forget":
+		if *id == 0 {
+			return errors.New("memory forget needs --rule ID (see valkyrie memory)")
+		}
+		if !*yes && !confirm(stdin, stdout, fmt.Sprintf("Forget learned rule %d?", *id)) {
+			return errors.New("nothing forgotten")
+		}
+		if err := mem.Forget(*id); err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "Forgot learned rule %d.\n", *id)
+		return nil
+	}
+	return fmt.Errorf("unknown memory command %q", sub)
+}
+
+func showMemory(ctx context.Context, mem *muninn.DB, stdout io.Writer) error {
+	rs, err := mem.Rules()
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(stdout, "Learned rules:")
+	if len(rs) == 0 {
+		fmt.Fprintln(stdout, "  none")
+	}
+	for _, r := range rs {
+		what := "." + r.Pattern + " files"
+		if r.Kind == "glob" {
+			what = fmt.Sprintf("files named %q", r.Pattern)
+		}
+		fmt.Fprintf(stdout, "  %d  %s -> %s  (confirmed %s)\n", r.ID, what, r.Category, r.ConfirmedAt)
+	}
+	types, err := mem.FileTypes()
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(stdout, "Known file types:")
+	for _, t := range types {
+		fmt.Fprintf(stdout, "  .%-6s %-12s %s\n", t.Ext, t.Category, t.Origin)
+	}
+	runs, err := mem.Runs(ctx)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(stdout, "Past runs:")
+	if len(runs) == 0 {
+		fmt.Fprintln(stdout, "  none")
+	}
+	for _, r := range runs {
+		fmt.Fprintf(stdout, "  %s  %-11s %4d copied  %s -> %s\n", r.ID, r.Status, r.Copied, r.Source, r.Dest)
+	}
+	return nil
 }

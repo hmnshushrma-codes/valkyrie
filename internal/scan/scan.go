@@ -409,7 +409,11 @@ type classified struct {
 func (s *scanner) classify(f *file) classified {
 	if i := s.opt.Config.MatchUser(f.name); i >= 0 {
 		r := s.opt.Config.Rules[i]
-		return classified{r.Category, fmt.Sprintf("%s by rule %d (%s)", r.Category, i+1, r.Describe())}
+		label := r.Label
+		if label == "" {
+			label = fmt.Sprintf("rule %d", i+1)
+		}
+		return classified{r.Category, fmt.Sprintf("%s by %s (%s)", r.Category, label, r.Describe())}
 	}
 	c := rules.CategoryForExt(rules.Ext(f.name))
 	return classified{c, c + " by file type"}

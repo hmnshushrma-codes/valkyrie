@@ -515,12 +515,12 @@ func TestInterruptions(t *testing.T) {
 							t.Fatalf("finished rows were redone: %+v", rep)
 						}
 					}
-					if _, err := Undo(context.Background(), e.runs, rep.RunID); err != nil {
+					if _, err := Undo(context.Background(), e.runs, rep.RunID, nil); err != nil {
 						t.Fatal(err)
 					}
 				case "undo":
 					runs, _ := ListRuns(e.runs)
-					if _, err := Undo(context.Background(), e.runs, runs[0].ID); err != nil {
+					if _, err := Undo(context.Background(), e.runs, runs[0].ID, nil); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -621,7 +621,7 @@ func TestUndoKeepsChangedFiles(t *testing.T) {
 	if err := os.WriteFile(changed, []byte("edited after the copy"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	u, err := Undo(context.Background(), e.runs, rep.RunID)
+	u, err := Undo(context.Background(), e.runs, rep.RunID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -635,7 +635,7 @@ func TestUndoKeepsChangedFiles(t *testing.T) {
 		t.Fatalf("after undo: %v", got)
 	}
 	// Undo again: nothing more to do, nothing breaks.
-	u2, err := Undo(context.Background(), e.runs, rep.RunID)
+	u2, err := Undo(context.Background(), e.runs, rep.RunID, nil)
 	if err != nil || u2.Removed != 0 {
 		t.Fatalf("second undo: %+v %v", u2, err)
 	}
@@ -645,7 +645,7 @@ func TestUndoKeepsChangedFiles(t *testing.T) {
 
 func TestUndoRejectsBadRunID(t *testing.T) {
 	for _, id := range []string{"../../etc/passwd", "", "20240101-000000-zzzzzzzz"} {
-		if _, err := Undo(context.Background(), t.TempDir(), id); err == nil {
+		if _, err := Undo(context.Background(), t.TempDir(), id, nil); err == nil {
 			t.Errorf("accepted %q", id)
 		}
 	}
@@ -665,7 +665,7 @@ func TestUndoIgnoresPathsOutsideDestination(t *testing.T) {
 	_ = j.write(Record{Op: opDone, Row: 1, Path: victim, Hash: sum([]byte("precious")), Size: 8})
 	_ = j.write(Record{Op: opMkdir, Path: e.base})
 	j.close()
-	u, err := Undo(context.Background(), e.runs, rep.RunID)
+	u, err := Undo(context.Background(), e.runs, rep.RunID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -825,7 +825,7 @@ func TestOnVolumes(t *testing.T) {
 				t.Fatal("racing file replaced")
 			}
 			t.Logf("warnings: %v", rep.Warnings)
-			if _, err := Undo(context.Background(), e.runs, rep.RunID); err != nil {
+			if _, err := Undo(context.Background(), e.runs, rep.RunID, nil); err != nil {
 				t.Fatal(err)
 			}
 			if err := os.Remove(target); err != nil {
@@ -852,7 +852,7 @@ func TestOnVolumes(t *testing.T) {
 				if step != "before-created" {
 					e.assertComplete(rep)
 				}
-				if _, err := Undo(context.Background(), e.runs, rep.RunID); err != nil {
+				if _, err := Undo(context.Background(), e.runs, rep.RunID, nil); err != nil {
 					t.Fatal(err)
 				}
 				if step != "before-created" {

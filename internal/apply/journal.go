@@ -152,6 +152,7 @@ type rowState struct {
 	create  string  // exclusive mode: a final file may have been created here
 	created bool    // the exclusive create is confirmed
 	failed  string
+	changed bool   // undo found the file edited and kept it
 	hash    string // expected content of the temp or created file
 	size    int64
 }
@@ -206,7 +207,7 @@ func replay(recs []Record) *runState {
 			st := s.row(r.Row)
 			rec := r
 			st.done = &rec
-			st.temp, st.target, st.create, st.created, st.failed = "", "", "", false, ""
+			st.temp, st.target, st.create, st.created, st.failed, st.changed = "", "", "", false, "", false
 		case opFail:
 			s.row(r.Row).failed = r.Reason
 		case opRemoved:
@@ -219,6 +220,10 @@ func replay(recs []Record) *runState {
 			}
 			if st.create == r.Path {
 				st.create, st.created = "", false
+			}
+		case opKept:
+			if st := s.row(r.Row); st.done != nil && st.done.Path == r.Path {
+				st.changed = true
 			}
 		case opEnd:
 			s.ended = true

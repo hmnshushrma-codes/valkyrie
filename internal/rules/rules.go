@@ -71,6 +71,9 @@ type Config struct {
 type Rule struct {
 	Match    Match  `yaml:"match"`
 	Category string `yaml:"category"`
+	// Label names a rule that did not come from the rules file, such as
+	// "learned rule 3". It is never read from YAML.
+	Label string `yaml:"-"`
 }
 
 // Match holds a rule's conditions.
@@ -241,6 +244,18 @@ func CategoryForExt(ext string) string {
 	}
 	return Others
 }
+
+// BuiltinExtensions lists the extensions with a built-in category.
+func BuiltinExtensions() []string {
+	out := make([]string, 0, len(builtin))
+	for e := range builtin {
+		out = append(out, e)
+	}
+	return out
+}
+
+// IsBuiltinExt reports whether ext has a built-in category.
+func IsBuiltinExt(ext string) bool { _, ok := builtin[strings.ToLower(ext)]; return ok }
 
 // IsVideoExt reports whether ext is a built-in video type.
 func IsVideoExt(ext string) bool { return builtin[strings.ToLower(ext)] == Videos }
