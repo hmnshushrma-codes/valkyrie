@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/valkyrie-sorter/valkyrie/internal/pathsafe"
 	"github.com/valkyrie-sorter/valkyrie/internal/plan"
@@ -94,7 +95,8 @@ type scanner struct {
 	files   []*file
 	bundles []*bundle
 	items   []Item
-	seen    map[string]*file // hash -> first source file with that content
+	dupOf   map[*file]*file  // a group leader whose content another file keeps
+	keptWhy map[*file]string // why a duplicate video was kept anyway
 	place   *placer
 }
 
@@ -108,11 +110,12 @@ func Run(ctx context.Context, opt Options) (*Result, error) {
 		return nil, err
 	}
 	s := &scanner{
-		ctx:   ctx,
-		opt:   opt,
-		roots: roots,
-		seen:  make(map[string]*file),
-		place: newPlacer(roots.Dest),
+		ctx:     ctx,
+		opt:     opt,
+		roots:   roots,
+		dupOf:   make(map[*file]*file),
+		keptWhy: make(map[*file]string),
+		place:   newPlacer(roots.Dest),
 	}
 	if err := s.walk(); err != nil {
 		return nil, err
@@ -437,16 +440,123 @@ func (s *scanner) planFiles() error {
 			paired[f] = true
 		}
 	}
+	var leaders []*file
 	for _, f := range s.files {
+		if !paired[f] {
+			leaders = append(leaders, f)
+		}
+	}
+	s.chooseKeepers(leaders, sidecars)
+	for _, f := range leaders {
 		if err := s.ctx.Err(); err != nil {
 			return err
-		}
-		if paired[f] {
-			continue
 		}
 		s.planGroup(f, sidecars[f])
 	}
 	return nil
+}
+
+// keepsBefore orders copies of the same content: the shortest name wins,
+// then the shallowest folder, then plain sort order.
+func keepsBefore(a, b *file) bool {
+	la, lb := utf8.RuneCountInString(a.name), utf8.RuneCountInString(b.name)
+	if la != lb {
+		return la < lb
+	}
+	da, db := strings.Count(a.rel, "/"), strings.Count(b.rel, "/")
+	if da != db {
+		return da < db
+	}
+	return a.rel < b.rel
+}
+
+// chooseKeepers decides which copy of duplicated content is kept. A video and
+// the sidecars that travel with it are one group, kept or skipped whole.
+//
+// Among groups whose videos are identical, the one with the most sidecars is
+// kept (then shortest name, shallowest folder, sort order). Another group is
+// skipped only if every sidecar it carries has the same content as a sidecar
+// already kept; otherwise it is kept too, so no unique sidecar is lost.
+//
+// A lone file with the same content as a kept sidecar is skipped, because
+// that sidecar travels with its video.
+func (s *scanner) chooseKeepers(leaders []*file, sidecars map[*file][]*file) {
+	travelling := func(v *file) []*file {
+		var out []*file
+		for _, sc := range sidecars[v] {
+			if rules.Ext(sc.name) == "lrf" && s.opt.Config.LRF == rules.LRFLeave {
+				continue
+			}
+			out = append(out, sc)
+		}
+		return out
+	}
+	byHash := make(map[string][]*file)
+	for _, f := range leaders {
+		byHash[f.hash] = append(byHash[f.hash], f)
+	}
+	var kept []*file
+	for _, fs := range byHash {
+		sort.SliceStable(fs, func(i, j int) bool {
+			ni, nj := len(travelling(fs[i])), len(travelling(fs[j]))
+			if ni != nj {
+				return ni > nj
+			}
+			return keepsBefore(fs[i], fs[j])
+		})
+		first := fs[0]
+		kept = append(kept, first)
+		have := make(map[string]bool)
+		for _, sc := range travelling(first) {
+			have[sc.hash] = true
+		}
+		for _, g := range fs[1:] {
+			var unique []string
+			for _, sc := range travelling(g) {
+				if !have[sc.hash] {
+					unique = append(unique, sc.name)
+				}
+			}
+			if len(unique) == 0 {
+				s.dupOf[g] = first
+				continue
+			}
+			kept = append(kept, g)
+			for _, sc := range travelling(g) {
+				have[sc.hash] = true
+			}
+			s.keptWhy[g] = fmt.Sprintf("same video as %s, kept as well because its sidecars differ (%s)",
+				first.abs, strings.Join(unique, ", "))
+		}
+	}
+	// Sidecar content kept with its video takes precedence over lone files.
+	sidecarKeeper := make(map[string]*file)
+	for _, k := range kept {
+		for _, sc := range travelling(k) {
+			if cur, ok := sidecarKeeper[sc.hash]; !ok || keepsBefore(sc, cur) {
+				sidecarKeeper[sc.hash] = sc
+			}
+		}
+	}
+	for _, f := range leaders {
+		if _, dup := s.dupOf[f]; dup || len(sidecars[f]) > 0 {
+			continue
+		}
+		if sc, ok := sidecarKeeper[f.hash]; ok {
+			s.dupOf[f] = sc
+		}
+	}
+	// Point every duplicate at the copy actually kept.
+	for f, k := range s.dupOf {
+		for i := 0; i < 10; i++ {
+			next, ok := s.dupOf[k]
+			if !ok {
+				break
+			}
+			k = next
+		}
+		s.dupOf[f] = k
+	}
 }
 
 // planGroup plans a file and the sidecars that travel with it. Sidecars share
@@ -477,14 +587,13 @@ func (s *scanner) planGroup(leader *file, sidecars []*file) {
 	}
 
 	// 1. The same content earlier in this source.
-	if prev, dup := s.seen[leader.hash]; dup {
-		s.skip(leader.abs, leader.size, leader.hash, "duplicate of "+prev.abs)
+	if keep, dup := s.dupOf[leader]; dup {
+		s.skip(leader.abs, leader.size, leader.hash, "duplicate of "+keep.abs)
 		for _, sc := range members {
 			s.skip(sc.abs, sc.size, sc.hash, fmt.Sprintf("paired video %s is a duplicate", leaderName))
 		}
 		return
 	}
-	s.seen[leader.hash] = leader
 
 	// 2. Already in the destination: from Muninn's history, or at the
 	// planned name or one of its numbered variants.
@@ -523,12 +632,12 @@ func (s *scanner) planGroup(leader *file, sidecars []*file) {
 	for _, sc := range members {
 		_, scExt := splitName(sc.name)
 		group = append(group, placed{f: sc, dir: sidecarDir(sc, dir), ext: scExt})
-		if _, dup := s.seen[sc.hash]; !dup {
-			s.seen[sc.hash] = sc
-		}
 	}
 	s.placeAll(stem, group, func(p placed, renamed bool) string {
 		r := cls.why
+		if why, ok := s.keptWhy[leader]; ok && p.f == leader {
+			r += "; " + why
+		}
 		if p.f != leader {
 			r = "paired with " + leaderName
 		}

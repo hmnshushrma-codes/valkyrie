@@ -28,7 +28,7 @@ func setup(t *testing.T) (src, dst, base string) {
 
 func runCLI(args ...string) (int, string, string) {
 	var out, errb bytes.Buffer
-	code := run(context.Background(), args, &out, &errb)
+	code := run(context.Background(), args, strings.NewReader(""), &out, &errb)
 	return code, out.String(), errb.String()
 }
 
@@ -93,5 +93,39 @@ func TestUsage(t *testing.T) {
 	}
 	if code, _, _ := runCLI("frobnicate"); code != 2 {
 		t.Fatal("unknown command should exit 2")
+	}
+}
+
+func TestApplyAndUndoCLI(t *testing.T) {
+	src, dst, base := setup(t)
+	t.Setenv("VALKYRIE_HOME", filepath.Join(base, "home"))
+	out := filepath.Join(base, "m.csv")
+	if code, _, stderr := runCLI("scan", "--source", src, "--dest", dst, "--out", out); code != 0 {
+		t.Fatal(stderr)
+	}
+	// Without --yes and no "yes" typed, nothing happens.
+	if code, _, _ := runCLI("apply", "--manifest", out, "--source", src, "--dest", dst); code == 0 {
+		t.Fatal("applied without confirmation")
+	}
+	if _, err := os.Stat(dst); !os.IsNotExist(err) {
+		t.Fatal("destination created without confirmation")
+	}
+	code, stdout, stderr := runCLI("apply", "--manifest", out, "--source", src, "--dest", dst, "--yes")
+	if code != 0 {
+		t.Fatalf("apply: %s %s", stdout, stderr)
+	}
+	if !strings.Contains(stdout, "Copied:  2") {
+		t.Fatalf("summary: %s", stdout)
+	}
+	_, list, _ := runCLI("undo")
+	id := strings.Fields(list)[0]
+	if !strings.Contains(list, "finished") {
+		t.Fatalf("list: %s", list)
+	}
+	if code, stdout, stderr := runCLI("undo", "--run", id, "--yes"); code != 0 || !strings.Contains(stdout, "Removed: 2 files") {
+		t.Fatalf("undo: %s %s", stdout, stderr)
+	}
+	if _, err := os.Stat(dst); !os.IsNotExist(err) {
+		t.Fatal("undo left the destination folder")
 	}
 }

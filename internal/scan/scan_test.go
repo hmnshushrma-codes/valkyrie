@@ -329,7 +329,7 @@ func TestDuplicateVideoSkipsSidecars(t *testing.T) {
 	e := newEnv(t)
 	djiFolder(e)
 	e.file("backup/DJI_0001.MP4", fixture.MP4(time.Date(2023, 6, 10, 12, 0, 0, 0, time.UTC), 0, "video"))
-	e.file("backup/DJI_0001.SRT", []byte("telemetry copy"))
+	e.file("backup/DJI_0001.SRT", []byte("telemetry"))
 	res := e.run(rules.Default(), nil)
 	// Sources are processed in byte order, so DCIM comes before backup.
 	e.dest(res, "DCIM/DJI_0001.MP4")
@@ -611,4 +611,175 @@ func TestIsVariant(t *testing.T) {
 			t.Errorf("%s should not be a variant", k)
 		}
 	}
+}
+
+func TestDuplicateKeeperRanking(t *testing.T) {
+	e := newEnv(t)
+	// Shortest name wins, even when it sorts later.
+	e.file("docs/notes copy.md", []byte("notes"))
+	e.file("docs/notes.md", []byte("notes"))
+	// Same name length: the shallowest folder wins, even when it sorts later.
+	e.file("a/b/x.txt", []byte("x"))
+	e.file("z/x.txt", []byte("x"))
+	// Full tie: sort order decides.
+	e.file("m/y.txt", []byte("y"))
+	e.file("n/y.txt", []byte("y"))
+	res := e.run(rules.Default(), nil)
+	src := res.Roots.Source
+	e.dest(res, "docs/notes.md")
+	e.skipped(res, "docs/notes copy.md", "duplicate of "+filepath.Join(src, "docs", "notes.md"))
+	e.dest(res, "z/x.txt")
+	e.skipped(res, "a/b/x.txt", "duplicate of "+filepath.Join(src, "z", "x.txt"))
+	e.dest(res, "m/y.txt")
+	e.skipped(res, "n/y.txt", "duplicate of "+filepath.Join(src, "m", "y.txt"))
+}
+
+func TestDuplicateGroupsStayWhole(t *testing.T) {
+	e := newEnv(t)
+	clip := fixture.MP4(time.Date(2023, 6, 10, 12, 0, 0, 0, time.UTC), 0, "video")
+	// Group A carries more sidecars, so it wins even though it is deeper.
+	e.file("DCIM/100MEDIA/DJI_0001.MP4", clip)
+	e.file("DCIM/100MEDIA/DJI_0001.LRF", []byte("proxy"))
+	e.file("DCIM/100MEDIA/DJI_0001.SRT", []byte("telemetry"))
+	// Group B's only sidecar has the same content as one of A's.
+	e.file("Backup/DJI_0001.MP4", clip)
+	e.file("Backup/DJI_0001.SRT", []byte("telemetry"))
+	// A lone file with a sidecar's content must not pull the SRT away.
+	e.file("t.srt", []byte("telemetry"))
+	res := e.run(rules.Default(), nil)
+	src := res.Roots.Source
+	keptVideo := filepath.Join(src, "DCIM", "100MEDIA", "DJI_0001.MP4")
+	if got := e.dest(res, "DCIM/100MEDIA/DJI_0001.MP4"); got != "Videos/2023/06/DJI_0001.MP4" {
+		t.Errorf("kept video: %s", got)
+	}
+	e.dest(res, "DCIM/100MEDIA/DJI_0001.LRF")
+	e.dest(res, "DCIM/100MEDIA/DJI_0001.SRT")
+	e.skipped(res, "Backup/DJI_0001.MP4", "duplicate of "+keptVideo)
+	e.skipped(res, "Backup/DJI_0001.SRT", "paired video DJI_0001.MP4 is a duplicate")
+	e.skipped(res, "t.srt", "duplicate of "+filepath.Join(src, "DCIM", "100MEDIA", "DJI_0001.SRT"))
+	assertSidecarsBesideVideos(t, res)
+	assertNoUniqueContentLost(t, e, res)
+}
+
+// assertSidecarsBesideVideos checks every copied sidecar lands next to a
+// copied video with the same name.
+func assertSidecarsBesideVideos(t *testing.T, res *Result) {
+	t.Helper()
+	kept := map[string]bool{}
+	for _, it := range res.Items {
+		if it.Action == plan.ActionCopy {
+			kept[strings.ToLower(it.Destination)] = true
+		}
+	}
+	for d := range kept {
+		if ext := filepath.Ext(d); ext == ".srt" || ext == ".lrf" {
+			if !kept[strings.TrimSuffix(d, ext)+".mp4"] {
+				t.Errorf("sidecar %s was separated from its video", d)
+			}
+		}
+	}
+}
+
+// assertNoUniqueContentLost checks that every distinct content in the source
+// (except LRFs left behind on purpose) is copied at least once.
+func assertNoUniqueContentLost(t *testing.T, e *env, res *Result) {
+	t.Helper()
+	copied := map[string]bool{}
+	for _, it := range res.Items {
+		if it.Action == plan.ActionCopy {
+			copied[it.Hash] = true
+		}
+	}
+	for _, it := range res.Items {
+		if it.Action == plan.ActionSkip && it.Hash != "" && !copied[it.Hash] && !strings.Contains(it.Reason, "left behind") {
+			t.Errorf("unique content skipped: %s (%s)", it.Source, it.Reason)
+		}
+	}
+}
+
+func TestDuplicateVideoOnlyOneHasSidecars(t *testing.T) {
+	e := newEnv(t)
+	clip := fixture.MP4(time.Date(2023, 6, 10, 12, 0, 0, 0, time.UTC), 0, "video")
+	// The bare copy has the better name and folder, but no sidecars.
+	e.file("c.mp4", clip)
+	e.file("DCIM/100MEDIA/DJI_0001.MP4", clip)
+	e.file("DCIM/100MEDIA/DJI_0001.SRT", []byte("telemetry"))
+	res := e.run(rules.Default(), nil)
+	e.dest(res, "DCIM/100MEDIA/DJI_0001.MP4")
+	e.dest(res, "DCIM/100MEDIA/DJI_0001.SRT")
+	e.skipped(res, "c.mp4", "duplicate of "+filepath.Join(res.Roots.Source, "DCIM", "100MEDIA", "DJI_0001.MP4"))
+	assertSidecarsBesideVideos(t, res)
+	assertNoUniqueContentLost(t, e, res)
+}
+
+func TestDuplicateVideoDifferentSidecarsKeepsBoth(t *testing.T) {
+	e := newEnv(t)
+	clip := fixture.MP4(time.Date(2023, 6, 10, 12, 0, 0, 0, time.UTC), 0, "video")
+	e.file("A/DJI_0001.MP4", clip)
+	e.file("A/DJI_0001.SRT", []byte("flight one telemetry"))
+	e.file("A/DJI_0001.LRF", []byte("proxy"))
+	e.file("B/DJI_0001.MP4", clip)
+	e.file("B/DJI_0001.SRT", []byte("flight two telemetry"))
+	e.file("B/DJI_0001.LRF", []byte("proxy")) // same as A's
+	res := e.run(rules.Default(), nil)
+	src := res.Roots.Source
+	if got := e.dest(res, "A/DJI_0001.MP4"); got != "Videos/2023/06/DJI_0001.MP4" {
+		t.Errorf("A video: %s", got)
+	}
+	if got := e.dest(res, "B/DJI_0001.MP4"); got != "Videos/2023/06/DJI_0001 (2).MP4" {
+		t.Errorf("B video: %s", got)
+	}
+	if got := e.dest(res, "B/DJI_0001.SRT"); got != "Videos/2023/06/DJI_0001 (2).SRT" {
+		t.Errorf("B srt: %s", got)
+	}
+	// B's LRF has the same content as A's, but the group stays whole.
+	if got := e.dest(res, "B/DJI_0001.LRF"); got != "Videos/2023/06/DJI_0001 (2).LRF" {
+		t.Errorf("B lrf: %s", got)
+	}
+	want := "same video as " + filepath.Join(src, "A", "DJI_0001.MP4") + ", kept as well because its sidecars differ (DJI_0001.SRT)"
+	if r := e.find(res, "B/DJI_0001.MP4").Reason; !strings.Contains(r, want) {
+		t.Errorf("reason %q should contain %q", r, want)
+	}
+	assertSidecarsBesideVideos(t, res)
+	assertNoUniqueContentLost(t, e, res)
+}
+
+func TestDuplicateVideoSidecarsSubsetSkipped(t *testing.T) {
+	e := newEnv(t)
+	clip := fixture.MP4(time.Date(2023, 6, 10, 12, 0, 0, 0, time.UTC), 0, "video")
+	e.file("A/DJI_0001.MP4", clip)
+	e.file("A/DJI_0001.SRT", []byte("telemetry"))
+	e.file("A/DJI_0001.LRF", []byte("proxy"))
+	e.file("B/DJI_0001.MP4", clip)
+	e.file("B/DJI_0001.LRF", []byte("proxy"))
+	e.file("C/DJI_0001.MP4", clip)
+	e.file("C/DJI_0001.SRT", []byte("telemetry"))
+	e.file("C/DJI_0001.LRF", []byte("a different proxy"))
+	res := e.run(rules.Default(), nil)
+	e.dest(res, "A/DJI_0001.MP4")
+	e.skipped(res, "B/DJI_0001.MP4", "duplicate of")
+	e.skipped(res, "B/DJI_0001.LRF", "is a duplicate")
+	// C has one unique sidecar, so its whole group is kept.
+	e.dest(res, "C/DJI_0001.MP4")
+	e.dest(res, "C/DJI_0001.SRT")
+	if r := e.find(res, "C/DJI_0001.MP4").Reason; !strings.Contains(r, "sidecars differ (DJI_0001.LRF)") {
+		t.Errorf("reason %q", r)
+	}
+	assertSidecarsBesideVideos(t, res)
+	assertNoUniqueContentLost(t, e, res)
+}
+
+func TestDuplicateVideoLRFLeftBehindDoesNotCount(t *testing.T) {
+	e := newEnv(t)
+	clip := fixture.MP4(time.Date(2023, 6, 10, 12, 0, 0, 0, time.UTC), 0, "video")
+	e.file("A/DJI_0001.MP4", clip)
+	e.file("A/DJI_0001.SRT", []byte("telemetry"))
+	e.file("B/DJI_0001.MP4", clip)
+	e.file("B/DJI_0001.SRT", []byte("telemetry"))
+	e.file("B/DJI_0001.LRF", []byte("proxy that will be left behind"))
+	res := e.run(cfg(func(c *rules.Config) { c.LRF = rules.LRFLeave }), nil)
+	e.dest(res, "A/DJI_0001.MP4")
+	e.skipped(res, "B/DJI_0001.MP4", "duplicate of")
+	e.skipped(res, "B/DJI_0001.LRF", "left behind")
+	assertNoUniqueContentLost(t, e, res)
 }
