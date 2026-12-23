@@ -1,0 +1,34 @@
+# Valkyrie run data: never commit these
+valkyrie-manifest-*.csv
+*.manifest.csv
+*.journal.jsonl
+journal-*.jsonl
+runs/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+.valkyrie-tmp-*
+
+# Build output
+/valkyrie
+/valkyrie.exe
+/dist/
+/bin/
+
+# Web
+web/node_modules/
+web/.vite/
+
+# Python voice tool
+__pycache__/
+*.part
+
+# OS and editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

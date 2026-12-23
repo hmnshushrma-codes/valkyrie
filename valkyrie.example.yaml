@@ -1,0 +1,27 @@
+# Valkyrie rules file. Every key is optional; these are the defaults.
+
+# Where files go inside the destination. One of:
+#   "{category}"
+#   "{category}/{year}/{month}"
+#   "{year}/{month}/{category}"
+pattern: "{category}/{year}/{month}"
+
+# DJI .lrf proxy files: with_video | proxies | leave
+lrf: with_video
+
+# Files with identical content (same SHA-256). v1 only supports skip.
+duplicates: skip
+
+# .app, .photoslibrary, .git and node_modules folders: skip | copy_whole
+bundles: skip
+
+# How MP4/MOV creation times are read: utc (the standard) | local
+# Some cameras write local time; check one of your files before changing this.
+video_time: utc
+
+# Your own rules. They are checked first, in order. Every condition given must match.
+rules:
+  - match: { ext: [cr3, raf, arw] }
+    category: Raw
+  - match: { glob: "Screen Shot*" }
+    category: Screenshots

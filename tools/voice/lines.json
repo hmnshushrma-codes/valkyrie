@@ -1,0 +1,37 @@
+[
+  {
+    "id": "welcome",
+    "mood": "happy",
+    "text": "<chuckle> Welcome! Show me where your files are, and where they should go."
+  },
+  {
+    "id": "rules",
+    "mood": "calm",
+    "text": "Tell me how to sort. You are in charge here."
+  },
+  {
+    "id": "review",
+    "mood": "alert",
+    "text": "<gasp> Hold on. Check this list first. Nothing moves until you approve."
+  },
+  {
+    "id": "copying",
+    "mood": "calm",
+    "text": "Copying now. I check every file before I call it done."
+  },
+  {
+    "id": "done",
+    "mood": "happy",
+    "text": "All done! <laugh> Your originals are right where you left them."
+  },
+  {
+    "id": "memory",
+    "mood": "calm",
+    "text": "This is what I remember. You can make me forget any of it."
+  },
+  {
+    "id": "drive_lost",
+    "mood": "alert",
+    "text": "<sigh> I lost the drive. Plug it back in, and we will carry on."
+  }
+]
