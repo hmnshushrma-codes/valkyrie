@@ -236,13 +236,14 @@ func replay(recs []Record) *runState {
 
 // RunInfo summarises a run for listings.
 type RunInfo struct {
-	ID       string
-	Started  time.Time
-	Source   string
-	Dest     string
-	Copied   int
-	Finished bool
-	Undone   bool
+	ID          string
+	ManifestSHA string
+	Started     time.Time
+	Source      string
+	Dest        string
+	Copied      int
+	Finished    bool
+	Undone      bool
 }
 
 // ListRuns returns the runs in runsDir, newest first.
@@ -263,7 +264,7 @@ func ListRuns(runsDir string) ([]RunInfo, error) {
 			continue
 		}
 		s := replay(recs)
-		info := RunInfo{ID: id, Started: s.start.Time, Source: s.start.Source, Dest: s.start.Dest, Finished: s.ended, Undone: s.undone}
+		info := RunInfo{ID: id, ManifestSHA: s.start.ManifestSHA, Started: s.start.Time, Source: s.start.Source, Dest: s.start.Dest, Finished: s.ended, Undone: s.undone}
 		for _, r := range s.rows {
 			if r.done != nil {
 				info.Copied++

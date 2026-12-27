@@ -1,0 +1,15 @@
+meta {
+  name: Cancel job
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/jobs/{{jobId}}/cancel
+  body: none
+  auth: inherit
+}
+
+docs {
+  An apply stops after cleaning up the file it was copying, and can be resumed.
+}

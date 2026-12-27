@@ -1,0 +1,23 @@
+auth {
+  mode: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+docs {
+  # Valkyrie local API
+
+  Start the server with a fixed port and a token file:
+
+      valkyrie serve --port 8787 --no-open --token-file dev.valkyrie-token
+
+  Copy `environments/example.bru` to `environments/local.bru` (git-ignored),
+  paste the contents of `dev.valkyrie-token` into `token`, and select the
+  `local` environment. The token changes every time the server starts and
+  the file is deleted when it stops.
+
+  The server only answers to Host `127.0.0.1:PORT` or `localhost:PORT`, so
+  keep `baseUrl` and the port in step.
+}

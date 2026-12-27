@@ -1,0 +1,21 @@
+meta {
+  name: Apply plan
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/plans/{{planId}}/apply
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "confirm": { "files": 0, "bytes": 0 }
+  }
+}
+
+docs {
+  Copy the plan. confirm must repeat the plan's counts.copy and copy_bytes, or you get stale_confirmation. Only one apply or undo runs at a time.
+}

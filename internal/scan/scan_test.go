@@ -783,3 +783,25 @@ func TestDuplicateVideoLRFLeftBehindDoesNotCount(t *testing.T) {
 	e.skipped(res, "B/DJI_0001.LRF", "left behind")
 	assertNoUniqueContentLost(t, e, res)
 }
+
+func TestGroupAndDuplicateLinks(t *testing.T) {
+	e := newEnv(t)
+	djiFolder(e)
+	clip, _ := os.ReadFile(filepath.Join(e.src, "DCIM", "DJI_0001.MP4"))
+	e.file("old/DJI_0001.MP4", clip) // duplicate with no sidecars
+	res := e.run(rules.Default(), nil)
+	src := res.Roots.Source
+	video := filepath.Join(src, "DCIM", "DJI_0001.MP4")
+	if g := e.find(res, "DCIM/dji_0001.srt").GroupLeader; g != video {
+		t.Errorf("srt group %q", g)
+	}
+	if g := e.find(res, "DCIM/DJI_0001.LRF").GroupLeader; g != video {
+		t.Errorf("lrf group %q", g)
+	}
+	if g := e.find(res, "DCIM/DJI_0001.MP4").GroupLeader; g != "" {
+		t.Errorf("video should lead its own group, got %q", g)
+	}
+	if d := e.find(res, "old/DJI_0001.MP4").DupOf; d != video {
+		t.Errorf("dup link %q", d)
+	}
+}

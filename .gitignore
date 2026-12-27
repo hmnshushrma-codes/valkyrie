@@ -32,3 +32,22 @@ __pycache__/
 Thumbs.db
 .idea/
 .vscode/
+
+# Built UI (embedded at build time); keep the placeholder so go:embed works
+internal/webui/dist/*
+!internal/webui/dist/.keep
+
+# Session token files written by `valkyrie serve --token-file`
+*.valkyrie-token
+
+# Test output
+web/test-results/
+web/playwright-report/
+web/coverage/
+
+# Bruno: only the example environment is committed
+api/bruno/environments/*
+!api/bruno/environments/example.bru
+
+# Screenshots written by the e2e tests
+web/screenshots/

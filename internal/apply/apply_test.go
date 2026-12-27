@@ -863,3 +863,39 @@ func TestOnVolumes(t *testing.T) {
 		})
 	}
 }
+
+// While one apply runs, a second apply or an undo is refused, even from
+// another process (the lock is an OS file lock).
+func TestOnlyOneApplyOrUndo(t *testing.T) {
+	e := newEnv(t)
+	other := newEnv(t)
+	other.runs = e.runs // same data folder
+	first := e.mustApply()
+	held := make(chan struct{})
+	release := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		_, err := other.apply(func(step string, n int) error {
+			if step == "before-intent" && n == other.copyRows()[0] {
+				close(held)
+				<-release
+			}
+			return nil
+		})
+		done <- err
+	}()
+	<-held
+	if _, err := e.apply(nil); !errors.Is(err, ErrBusy) {
+		t.Errorf("second apply: %v", err)
+	}
+	if _, err := Undo(context.Background(), e.runs, first.RunID, nil); !errors.Is(err, ErrBusy) {
+		t.Errorf("undo during apply: %v", err)
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Undo(context.Background(), e.runs, first.RunID, nil); err != nil {
+		t.Fatalf("undo after apply finished: %v", err)
+	}
+}

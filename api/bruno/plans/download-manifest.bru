@@ -1,0 +1,15 @@
+meta {
+  name: Download manifest
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/plans/{{planId}}/manifest
+  body: none
+  auth: inherit
+}
+
+docs {
+  The CSV that apply will use, with your exclusions as skips.
+}

@@ -43,6 +43,9 @@ type Options struct {
 	Dest    string
 	Config  rules.Config
 	History History // optional
+	// Progress, if set, is called as files are read: done of total files,
+	// bytesDone of bytesTotal, and the file being read.
+	Progress func(done, total int, bytesDone, bytesTotal int64, current string)
 }
 
 // Item is one planned row with the details behind it.
@@ -51,6 +54,11 @@ type Item struct {
 	Category   string    // empty for skipped rows
 	DateSource string    // empty for skipped rows
 	Date       time.Time // the date used for the folder
+	// GroupLeader is the source of the video this row travels with, for
+	// sidecars; empty otherwise.
+	GroupLeader string
+	// DupOf is the source of the copy kept instead of this skipped duplicate.
+	DupOf string
 }
 
 // Result is the outcome of a scan.
@@ -95,8 +103,10 @@ type scanner struct {
 	files   []*file
 	bundles []*bundle
 	items   []Item
-	dupOf   map[*file]*file  // a group leader whose content another file keeps
-	keptWhy map[*file]string // why a duplicate video was kept anyway
+	dupOf   map[*file]*file   // a group leader whose content another file keeps
+	keptWhy map[*file]string  // why a duplicate video was kept anyway
+	groupOf map[string]string // sidecar source -> video source
+	dupPath map[string]string // skipped duplicate source -> kept source
 	place   *placer
 }
 
@@ -115,6 +125,8 @@ func Run(ctx context.Context, opt Options) (*Result, error) {
 		roots:   roots,
 		dupOf:   make(map[*file]*file),
 		keptWhy: make(map[*file]string),
+		groupOf: make(map[string]string),
+		dupPath: make(map[string]string),
 		place:   newPlacer(roots.Dest),
 	}
 	if err := s.walk(); err != nil {
@@ -128,6 +140,13 @@ func Run(ctx context.Context, opt Options) (*Result, error) {
 	}
 	s.planBundles()
 	sort.SliceStable(s.items, func(i, j int) bool { return s.items[i].Source < s.items[j].Source })
+	for i := range s.items {
+		it := &s.items[i]
+		it.GroupLeader = s.groupOf[it.Source]
+		if it.Action == plan.ActionSkip {
+			it.DupOf = s.dupPath[it.Source]
+		}
+	}
 	res := &Result{Roots: roots, Items: s.items}
 	for _, it := range s.items {
 		if it.Action == plan.ActionCopy {
@@ -269,8 +288,34 @@ func (s *scanner) addBundle(p, name, kind string) {
 
 func (s *scanner) hashAll() error {
 	sort.Slice(s.files, func(i, j int) bool { return s.files[i].rel < s.files[j].rel })
+	total, done := len(s.files), 0
+	var bytesTotal, bytesDone int64
+	for _, f := range s.files {
+		bytesTotal += f.size
+	}
+	for _, b := range s.bundles {
+		if b.problem == "" {
+			total += len(b.files)
+			for _, f := range b.files {
+				bytesTotal += f.size
+			}
+		}
+	}
+	report := func(f *file) {
+		if s.opt.Progress != nil {
+			s.opt.Progress(done, total, bytesDone, bytesTotal, f.abs)
+		}
+		done++
+		bytesDone += f.size
+	}
+	defer func() {
+		if s.opt.Progress != nil {
+			s.opt.Progress(done, total, bytesDone, bytesTotal, "")
+		}
+	}()
 	kept := s.files[:0]
 	for _, f := range s.files {
+		report(f)
 		h, err := hashFile(s.ctx, f.abs)
 		if err != nil {
 			if s.ctx.Err() != nil {
@@ -288,6 +333,7 @@ func (s *scanner) hashAll() error {
 			continue
 		}
 		for _, f := range b.files {
+			report(f)
 			h, err := hashFile(s.ctx, f.abs)
 			if err != nil {
 				if s.ctx.Err() != nil {
@@ -435,6 +481,16 @@ func (s *scanner) planFiles() error {
 	}
 	sidecars := make(map[*file][]*file)
 	paired := make(map[*file]bool)
+	defer func() {
+		for v, scs := range sidecars {
+			for _, sc := range scs {
+				s.groupOf[sc.abs] = v.abs
+			}
+		}
+		for f, k := range s.dupOf {
+			s.dupPath[f.abs] = k.abs
+		}
+	}()
 	for _, f := range s.files {
 		if !isSidecarExt(rules.Ext(f.name)) || s.opt.Config.MatchUser(f.name) >= 0 {
 			continue

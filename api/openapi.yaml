@@ -1,0 +1,867 @@
+openapi: 3.0.3
+info:
+  title: Valkyrie local API
+  version: 1.0.0
+  description: |
+    The API served by `valkyrie serve` on 127.0.0.1 only. Every request except
+    POST /session needs `Authorization: Bearer <session token>`. Requests with a
+    Host other than 127.0.0.1:PORT or localhost:PORT, or a foreign Origin, are
+    refused. There are no CORS headers.
+
+    The server only ever applies a manifest it generated itself. Clients send
+    row ids to include or skip, never paths to copy.
+
+    Errors always have the shape of `Error`. Long jobs (scan, apply, undo)
+    return a `Job`; follow it with GET /jobs/{id}/events (Server-Sent Events).
+  license:
+    name: Apache-2.0
+servers:
+  - url: http://127.0.0.1:{port}/api/v1
+    variables:
+      port:
+        default: "8787"
+security:
+  - session: []
+
+paths:
+  /session:
+    post:
+      operationId: exchangeCode
+      summary: Exchange the single-use code from the opened link for the session token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SessionRequest" }
+      responses:
+        "200":
+          description: Session token
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /health:
+    get:
+      operationId: getHealth
+      summary: Startup checks for the splash screen
+      responses:
+        "200":
+          description: Health checks; ok is false if any check failed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /drives:
+    get:
+      operationId: listDrives
+      summary: Mounted drives
+      responses:
+        "200":
+          description: Drives
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Drive" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /folders:
+    get:
+      operationId: listFolder
+      summary: Sub-folders of a folder, for the folder picker. Never lists files.
+      parameters:
+        - name: path
+          in: query
+          required: true
+          description: An absolute, clean path to an existing folder
+          schema: { type: string }
+      responses:
+        "200":
+          description: Folder listing
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FolderListing" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /rules:
+    get:
+      operationId: getRules
+      summary: The rules in VALKYRIE_HOME/rules.yaml, or the defaults
+      responses:
+        "200":
+          description: Rules
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RulesResponse" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: putRules
+      summary: Validate and save the rules. The previous file is kept as rules.yaml.bak.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RulesConfig" }
+      responses:
+        "200":
+          description: Saved rules
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RulesResponse" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /rules/validate:
+    post:
+      operationId: validateRules
+      summary: Check rules without saving them
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RulesConfig" }
+      responses:
+        "200":
+          description: Validation result
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Validation" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /scans:
+    post:
+      operationId: startScan
+      summary: Start a read-only scan; the job's result is a plan
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ScanRequest" }
+      responses:
+        "202":
+          description: Scan job started
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /jobs/current:
+    get:
+      operationId: getCurrentJob
+      summary: The running job, if any, so a reloaded page can reattach
+      responses:
+        "200":
+          description: Current job, or null
+          content:
+            application/json:
+              schema:
+                nullable: true
+                allOf:
+                  - $ref: "#/components/schemas/Job"
+        default: { $ref: "#/components/responses/Error" }
+
+  /jobs/{id}:
+    get:
+      operationId: getJob
+      summary: A job's state
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: Job
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /jobs/{id}/events:
+    get:
+      operationId: jobEvents
+      summary: Server-Sent Events with the job's progress
+      description: |
+        Each event has an increasing `id`, `event: job` and the Job as JSON data.
+        The stream ends after the job finishes. Send `Last-Event-ID` to resume.
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: Event stream
+          content:
+            text/event-stream:
+              schema: { type: string }
+        default: { $ref: "#/components/responses/Error" }
+
+  /jobs/{id}/cancel:
+    post:
+      operationId: cancelJob
+      summary: Ask a job to stop. An apply stops after cleaning up its current file.
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: Job
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /plans/{id}:
+    get:
+      operationId: getPlan
+      summary: Plan summary
+      parameters:
+        - $ref: "#/components/parameters/PlanId"
+      responses:
+        "200":
+          description: Plan
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Plan" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /plans/{id}/rows:
+    get:
+      operationId: listRows
+      summary: A page of plan rows
+      parameters:
+        - $ref: "#/components/parameters/PlanId"
+        - name: offset
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 500, default: 100 }
+        - name: action
+          in: query
+          description: copy, skip, excluded or failed; empty for all
+          schema:
+            type: string
+            enum: ["", copy, skip, excluded, failed]
+        - name: q
+          in: query
+          description: Case-insensitive search in source, destination and reason
+          schema: { type: string, maxLength: 200 }
+      responses:
+        "200":
+          description: Rows
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RowsPage" }
+        default: { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: patchRows
+      summary: Include or skip planned copies by row id. A video's sidecars follow it.
+      parameters:
+        - $ref: "#/components/parameters/PlanId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RowsPatch" }
+      responses:
+        "200":
+          description: Updated plan and any warnings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PatchResult" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /plans/{id}/manifest:
+    get:
+      operationId: downloadManifest
+      summary: The manifest as CSV, with exclusions applied
+      parameters:
+        - $ref: "#/components/parameters/PlanId"
+      responses:
+        "200":
+          description: CSV
+          content:
+            text/csv:
+              schema: { type: string }
+        default: { $ref: "#/components/responses/Error" }
+
+  /plans/{id}/rescan:
+    post:
+      operationId: rescanPlan
+      summary: Scan the same folders again with current rules, keeping exclusions
+      parameters:
+        - $ref: "#/components/parameters/PlanId"
+      responses:
+        "202":
+          description: Scan job started
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /plans/{id}/apply:
+    post:
+      operationId: applyPlan
+      summary: Copy the plan. Only one apply or undo runs at a time.
+      parameters:
+        - $ref: "#/components/parameters/PlanId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ApplyRequest" }
+      responses:
+        "202":
+          description: Apply job started, or the one already running for this plan
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /runs:
+    get:
+      operationId: listRuns
+      summary: Past runs, newest first
+      responses:
+        "200":
+          description: Runs
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Run" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /runs/{id}/resume:
+    post:
+      operationId: resumeRun
+      summary: Resume an interrupted run with the manifest it started with
+      parameters:
+        - $ref: "#/components/parameters/RunId"
+      responses:
+        "202":
+          description: Apply job started
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /runs/{id}/undo:
+    post:
+      operationId: undoRun
+      summary: Remove the files a run copied, if unchanged
+      parameters:
+        - $ref: "#/components/parameters/RunId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UndoRequest" }
+      responses:
+        "202":
+          description: Undo job started
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /memory:
+    get:
+      operationId: getMemory
+      summary: Known file types, learned rules and past runs
+      responses:
+        "200":
+          description: Memory
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Memory" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /memory/suggestions:
+    post:
+      operationId: learn
+      summary: Turn a category correction into a suggested rule. Saves nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SuggestionRequest" }
+      responses:
+        "200":
+          description: Suggestion, valid for this server session
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Suggestion" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /memory/rules:
+    post:
+      operationId: confirmRule
+      summary: Save a suggestion the user confirmed. Open plans become outdated.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConfirmRequest" }
+      responses:
+        "200":
+          description: Saved rule
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConfirmResult" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /memory/rules/{id}:
+    delete:
+      operationId: forgetRule
+      summary: Forget a learned rule
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        "204":
+          description: Forgotten
+        default: { $ref: "#/components/responses/Error" }
+
+components:
+  securitySchemes:
+    session:
+      type: http
+      scheme: bearer
+      description: The per-session token from POST /session.
+
+  parameters:
+    JobId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, pattern: "^[0-9a-f]{16}$" }
+    PlanId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, pattern: "^[0-9a-f]{16}$" }
+    RunId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, pattern: "^[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$" }
+
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+  schemas:
+    Error:
+      type: object
+      required: [code, message, details]
+      properties:
+        code:
+          type: string
+          description: Stable machine-readable code
+          enum:
+            - bad_request
+            - unauthorized
+            - forbidden_host
+            - forbidden_origin
+            - not_found
+            - invalid_path
+            - invalid_rules
+            - conflict_job_running
+            - stale_confirmation
+            - plan_already_applied
+            - not_resumable
+            - code_used
+            - memory_damaged
+            - drive_lost
+            - no_space
+            - too_large
+            - internal
+        message: { type: string }
+        details:
+          type: object
+          additionalProperties: true
+
+    SessionRequest:
+      type: object
+      required: [code]
+      additionalProperties: false
+      properties:
+        code: { type: string, maxLength: 128 }
+
+    Session:
+      type: object
+      required: [token]
+      properties:
+        token: { type: string }
+
+    Health:
+      type: object
+      required: [ok, checks]
+      properties:
+        ok: { type: boolean }
+        checks:
+          type: array
+          items: { $ref: "#/components/schemas/Check" }
+
+    Check:
+      type: object
+      required: [id, label, ok, detail]
+      properties:
+        id:
+          type: string
+          enum: [config_writable, rules_valid, database_opens, server_local, drives_listed]
+        label: { type: string }
+        ok: { type: boolean }
+        detail: { type: string }
+
+    Drive:
+      type: object
+      required: [name, path]
+      properties:
+        name: { type: string }
+        path: { type: string }
+        fs_type: { type: string }
+        free_bytes: { type: integer, format: int64 }
+
+    FolderListing:
+      type: object
+      required: [path, parent, entries]
+      properties:
+        path: { type: string }
+        parent:
+          type: string
+          nullable: true
+        entries:
+          type: array
+          items: { $ref: "#/components/schemas/FolderEntry" }
+
+    FolderEntry:
+      type: object
+      required: [name, path, symlink]
+      properties:
+        name: { type: string }
+        path: { type: string }
+        symlink:
+          type: boolean
+          description: Listed but not followed by scan
+
+    RulesConfig:
+      type: object
+      required: [pattern, lrf, duplicates, bundles, video_time, rules]
+      additionalProperties: false
+      properties:
+        pattern:
+          type: string
+          enum: ["{category}", "{category}/{year}/{month}", "{year}/{month}/{category}"]
+        lrf:
+          type: string
+          enum: [with_video, proxies, leave]
+        duplicates:
+          type: string
+          enum: [skip]
+        bundles:
+          type: string
+          enum: [skip, copy_whole]
+        video_time:
+          type: string
+          enum: [utc, local]
+        rules:
+          type: array
+          maxItems: 500
+          items: { $ref: "#/components/schemas/UserRule" }
+
+    UserRule:
+      type: object
+      required: [category]
+      additionalProperties: false
+      properties:
+        ext:
+          type: array
+          items: { type: string }
+        glob: { type: string }
+        category: { type: string }
+
+    RulesResponse:
+      type: object
+      required: [config, source, path]
+      properties:
+        config: { $ref: "#/components/schemas/RulesConfig" }
+        source:
+          type: string
+          enum: [file, default]
+        path: { type: string }
+
+    Validation:
+      type: object
+      required: [ok, errors]
+      properties:
+        ok: { type: boolean }
+        errors:
+          type: array
+          items: { type: string }
+
+    ScanRequest:
+      type: object
+      required: [source, dest]
+      additionalProperties: false
+      properties:
+        source: { type: string, maxLength: 4096 }
+        dest: { type: string, maxLength: 4096 }
+
+    Progress:
+      type: object
+      required: [done, total, bytes_done, bytes_total, current]
+      properties:
+        done: { type: integer }
+        total: { type: integer }
+        bytes_done: { type: integer, format: int64 }
+        bytes_total: { type: integer, format: int64 }
+        current: { type: string }
+
+    Job:
+      type: object
+      required: [id, kind, status, progress]
+      properties:
+        id: { type: string }
+        kind:
+          type: string
+          enum: [scan, apply, undo]
+        status:
+          type: string
+          enum: [running, succeeded, failed, cancelled]
+        progress: { $ref: "#/components/schemas/Progress" }
+        plan_id: { type: string }
+        run_id: { type: string }
+        error: { $ref: "#/components/schemas/Error" }
+        result: { $ref: "#/components/schemas/JobResult" }
+
+    JobResult:
+      type: object
+      properties:
+        copied: { type: integer }
+        already_done: { type: integer }
+        failed: { type: integer }
+        skipped: { type: integer }
+        removed: { type: integer }
+        kept:
+          type: array
+          items: { type: string }
+        warnings:
+          type: array
+          items: { type: string }
+        carried_exclusions: { type: integer }
+        dropped_exclusions:
+          type: array
+          items: { type: string }
+
+    Counts:
+      type: object
+      required: [copy, skip, excluded, failed]
+      properties:
+        copy: { type: integer }
+        skip: { type: integer }
+        excluded: { type: integer }
+        failed: { type: integer }
+
+    Plan:
+      type: object
+      required: [id, source, dest, created_at, outdated, counts, copy_bytes, total_rows]
+      properties:
+        id: { type: string }
+        source: { type: string }
+        dest: { type: string }
+        created_at: { type: string, format: date-time }
+        outdated:
+          type: boolean
+          description: A rule was confirmed after this scan; rescan to use it
+        counts: { $ref: "#/components/schemas/Counts" }
+        copy_bytes: { type: integer, format: int64 }
+        total_rows: { type: integer }
+        run_id:
+          type: string
+          description: Set once the plan has been applied
+
+    Row:
+      type: object
+      required: [id, source, destination, size, hash, action, status, reason, category, date_source, excluded, toggleable, group, kept_duplicates]
+      properties:
+        id: { type: integer }
+        source: { type: string }
+        destination: { type: string }
+        size: { type: integer, format: int64 }
+        hash: { type: string }
+        action:
+          type: string
+          enum: [copy, skip]
+        status: { type: string }
+        reason: { type: string }
+        category: { type: string }
+        date_source: { type: string }
+        excluded: { type: boolean }
+        toggleable:
+          type: boolean
+          description: Planned copies can be excluded and included; rows the scan skipped cannot be forced in
+        group:
+          type: integer
+          nullable: true
+          description: Row id of the video this row travels with
+        kept_duplicates:
+          type: integer
+          description: Skipped copies of this content that rely on this row being copied
+
+    RowsPage:
+      type: object
+      required: [rows, total, offset, limit]
+      properties:
+        rows:
+          type: array
+          items: { $ref: "#/components/schemas/Row" }
+        total: { type: integer }
+        offset: { type: integer }
+        limit: { type: integer }
+
+    RowsPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        include:
+          type: array
+          maxItems: 100000
+          items: { type: integer }
+        skip:
+          type: array
+          maxItems: 100000
+          items: { type: integer }
+
+    PatchResult:
+      type: object
+      required: [plan, changed, warnings]
+      properties:
+        plan: { $ref: "#/components/schemas/Plan" }
+        changed:
+          type: array
+          items: { type: integer }
+        warnings:
+          type: array
+          items: { type: string }
+
+    Confirmation:
+      type: object
+      required: [files, bytes]
+      additionalProperties: false
+      properties:
+        files: { type: integer }
+        bytes: { type: integer, format: int64 }
+
+    ApplyRequest:
+      type: object
+      required: [confirm]
+      additionalProperties: false
+      properties:
+        confirm: { $ref: "#/components/schemas/Confirmation" }
+
+    UndoRequest:
+      type: object
+      required: [confirm]
+      additionalProperties: false
+      properties:
+        confirm:
+          type: object
+          required: [files]
+          additionalProperties: false
+          properties:
+            files: { type: integer }
+
+    Run:
+      type: object
+      required: [id, started_at, source, dest, status, copied, failed, skipped, resumable]
+      properties:
+        id: { type: string }
+        started_at: { type: string }
+        source: { type: string }
+        dest: { type: string }
+        status:
+          type: string
+          enum: [running, finished, interrupted, undone]
+        copied: { type: integer }
+        failed: { type: integer }
+        skipped: { type: integer }
+        resumable: { type: boolean }
+
+    FileType:
+      type: object
+      required: [ext, category, origin, last_seen]
+      properties:
+        ext: { type: string }
+        category: { type: string }
+        origin:
+          type: string
+          enum: [builtin, rule, seen]
+        last_seen: { type: string }
+
+    LearnedRule:
+      type: object
+      required: [id, kind, pattern, category, confirmed_at, note]
+      properties:
+        id: { type: integer, format: int64 }
+        kind:
+          type: string
+          enum: [ext, glob]
+        pattern: { type: string }
+        category: { type: string }
+        confirmed_at: { type: string }
+        note: { type: string }
+
+    Memory:
+      type: object
+      required: [file_types, rules, runs]
+      properties:
+        file_types:
+          type: array
+          items: { $ref: "#/components/schemas/FileType" }
+        rules:
+          type: array
+          items: { $ref: "#/components/schemas/LearnedRule" }
+        runs:
+          type: array
+          items: { $ref: "#/components/schemas/Run" }
+
+    SuggestionRequest:
+      type: object
+      required: [plan_id, row_id, category]
+      additionalProperties: false
+      properties:
+        plan_id: { type: string }
+        row_id: { type: integer }
+        category: { type: string, maxLength: 100 }
+
+    Suggestion:
+      type: object
+      required: [id, kind, pattern, category, description]
+      properties:
+        id: { type: string }
+        kind:
+          type: string
+          enum: [ext, glob]
+        pattern: { type: string }
+        category: { type: string }
+        description: { type: string }
+
+    ConfirmRequest:
+      type: object
+      required: [suggestion_id]
+      additionalProperties: false
+      properties:
+        suggestion_id: { type: string }
+
+    ConfirmResult:
+      type: object
+      required: [rule, outdated_plans]
+      properties:
+        rule: { $ref: "#/components/schemas/LearnedRule" }
+        outdated_plans:
+          type: array
+          items: { type: string }

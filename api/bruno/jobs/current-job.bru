@@ -1,0 +1,15 @@
+meta {
+  name: Current job
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/jobs/current
+  body: none
+  auth: inherit
+}
+
+docs {
+  The running job, or null. A reloaded page uses this to reattach.
+}

@@ -1,0 +1,15 @@
+meta {
+  name: Get job
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/jobs/{{jobId}}
+  body: none
+  auth: inherit
+}
+
+docs {
+  A job's status, progress and result.
+}

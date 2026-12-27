@@ -1,0 +1,22 @@
+meta {
+  name: Include or skip rows
+  type: http
+  seq: 3
+}
+
+patch {
+  url: {{baseUrl}}/plans/{{planId}}/rows
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "skip": [3],
+    "include": []
+  }
+}
+
+docs {
+  Row ids only, never paths. A video and its sidecars change together. Rows the scan skipped cannot be included. Warns when the excluded video was the copy kept for skipped duplicates.
+}

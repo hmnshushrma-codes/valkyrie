@@ -1,0 +1,15 @@
+meta {
+  name: Get rules
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/rules
+  body: none
+  auth: inherit
+}
+
+docs {
+  VALKYRIE_HOME/rules.yaml, or the built-in rules if the file does not exist (source: default).
+}

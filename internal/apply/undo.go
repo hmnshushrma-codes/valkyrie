@@ -32,6 +32,11 @@ func Undo(ctx context.Context, runsDir, runID string, history Recorder) (*UndoRe
 	if err != nil {
 		return nil, err
 	}
+	unlock, err := lockRuns(runsDir)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	recs, err := loadJournal(p)
 	if err != nil {
 		return nil, err

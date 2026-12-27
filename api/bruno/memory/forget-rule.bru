@@ -1,0 +1,15 @@
+meta {
+  name: Forget rule
+  type: http
+  seq: 4
+}
+
+delete {
+  url: {{baseUrl}}/memory/rules/{{ruleId}}
+  body: none
+  auth: inherit
+}
+
+docs {
+  Removes a learned rule.
+}

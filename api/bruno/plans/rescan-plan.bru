@@ -1,0 +1,15 @@
+meta {
+  name: Rescan plan
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/plans/{{planId}}/rescan
+  body: none
+  auth: inherit
+}
+
+docs {
+  Scans the same folders with the current rules. Exclusions carry over when source path and content match; others are listed in the job result.
+}

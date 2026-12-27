@@ -34,11 +34,12 @@ Usage:
   valkyrie memory                                  what Valkyrie remembers
   valkyrie memory learn --name FILE --category CAT [--yes]
   valkyrie memory forget --rule ID [--yes]
-  valkyrie serve
+  valkyrie serve [--port N] [--no-open] [--token-file NAME.valkyrie-token]
 
 scan writes a manifest (CSV) for you to review. Nothing is copied until you run apply.
 If apply is interrupted, run the same command again to resume.
 undo without --run lists past runs.
+serve opens the app in your browser. It listens on this computer only.
 `
 
 func main() {
@@ -63,7 +64,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	case "memory":
 		err = cmdMemory(ctx, args[1:], stdin, stdout)
 	case "serve":
-		err = fmt.Errorf("%s is not built yet", args[0])
+		err = cmdServe(ctx, args[1:], stdin, stdout, stderr)
 	case "-h", "--help", "help":
 		fmt.Fprint(stdout, usage)
 		return 0
@@ -86,7 +87,7 @@ func cmdScan(ctx context.Context, args []string, stdout io.Writer) error {
 	fs.SetOutput(stdout)
 	source := fs.String("source", "", "folder to copy from (read only)")
 	dest := fs.String("dest", "", "folder to copy into")
-	rulesFile := fs.String("rules", "", "rules file (YAML); built-in defaults if empty")
+	rulesFile := fs.String("rules", "", "rules file (YAML); default VALKYRIE_HOME/rules.yaml, or built-in rules if that does not exist")
 	out := fs.String("out", "", "manifest to write (default valkyrie-manifest-<time>.csv here)")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -97,11 +98,19 @@ func cmdScan(ctx context.Context, args []string, stdout io.Writer) error {
 	if *source == "" || *dest == "" {
 		return errors.New("scan needs --source and --dest")
 	}
-	cfg := rules.Default()
+	var cfg rules.Config
 	if *rulesFile != "" {
 		var err error
 		if cfg, err = rules.LoadFile(*rulesFile); err != nil {
 			return err
+		}
+	} else {
+		dir, err := appdir.Dir()
+		if err != nil {
+			return err
+		}
+		if cfg, _, err = rules.LoadOrDefault(filepath.Join(dir, "rules.yaml")); err != nil {
+			return fmt.Errorf("%w (fix it, or pass --rules)", err)
 		}
 	}
 	if *out == "" {
@@ -277,7 +286,7 @@ func cmdUndo(ctx context.Context, args []string, stdin io.Reader, stdout io.Writ
 			case !r.Finished:
 				state = "interrupted"
 			}
-			fmt.Fprintf(stdout, "%s  %-11s  %4d files  %s -> %s\n", r.ID, state, r.Copied, r.Source, r.Dest)
+			fmt.Fprintf(stdout, "%s  %-24s  %s -> %s\n", r.ID, runResult(state, r.Copied), r.Source, r.Dest)
 		}
 		return nil
 	}
@@ -399,7 +408,21 @@ func showMemory(ctx context.Context, mem *muninn.DB, stdout io.Writer) error {
 		fmt.Fprintln(stdout, "  none")
 	}
 	for _, r := range runs {
-		fmt.Fprintf(stdout, "  %s  %-11s %4d copied  %s -> %s\n", r.ID, r.Status, r.Copied, r.Source, r.Dest)
+		fmt.Fprintf(stdout, "  %s  %-24s  %s -> %s\n", r.ID, runResult(r.Status, r.Copied), r.Source, r.Dest)
 	}
 	return nil
+}
+
+// runResult describes a run in one phrase. An undone run says "undone"
+// rather than "0 copied", which would read as if nothing had happened.
+func runResult(status string, copied int) string {
+	switch status {
+	case "undone":
+		return "undone"
+	case "interrupted":
+		return fmt.Sprintf("interrupted after %d", copied)
+	case "running":
+		return fmt.Sprintf("running, %d so far", copied)
+	}
+	return fmt.Sprintf("%d copied", copied)
 }

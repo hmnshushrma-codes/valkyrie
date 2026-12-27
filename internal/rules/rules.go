@@ -115,6 +115,21 @@ func LoadFile(name string) (Config, error) {
 	return cfg, nil
 }
 
+// LoadOrDefault reads the rules file at name. A missing file means the
+// built-in defaults (found is false); an unreadable or invalid file is an error.
+func LoadOrDefault(name string) (cfg Config, found bool, err error) {
+	if _, err := os.Stat(name); errors.Is(err, os.ErrNotExist) {
+		return Default(), false, nil
+	}
+	cfg, err = LoadFile(name)
+	return cfg, err == nil, err
+}
+
+// Marshal writes a config as YAML that Parse reads back unchanged.
+func Marshal(c Config) ([]byte, error) {
+	return yaml.Marshal(c)
+}
+
 // Parse reads YAML, fills defaults for missing fields and validates the result.
 func Parse(data []byte) (Config, error) {
 	cfg := Default()

@@ -1,0 +1,15 @@
+meta {
+  name: Job events (SSE)
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/jobs/{{jobId}}/events
+  body: none
+  auth: inherit
+}
+
+docs {
+  Server-Sent Events. Each event is the whole job. Send Last-Event-ID to resume. Bruno shows the stream when the job ends.
+}

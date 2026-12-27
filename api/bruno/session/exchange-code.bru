@@ -1,0 +1,21 @@
+meta {
+  name: Exchange link code
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/session
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "code": "the-part-after-#code=-in-the-link"
+  }
+}
+
+docs {
+  Turns the single-use code from the link Valkyrie opened (or printed) into the session token. Each code works once, for 2 minutes. Press Enter in the serve terminal for a new link. Needs no token.
+}

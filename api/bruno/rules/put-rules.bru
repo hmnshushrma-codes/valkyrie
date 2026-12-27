@@ -1,0 +1,28 @@
+meta {
+  name: Save rules
+  type: http
+  seq: 2
+}
+
+put {
+  url: {{baseUrl}}/rules
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "pattern": "{category}/{year}/{month}",
+    "lrf": "with_video",
+    "duplicates": "skip",
+    "bundles": "skip",
+    "video_time": "utc",
+    "rules": [
+      { "ext": ["cr3", "arw"], "category": "Raw" }
+    ]
+  }
+}
+
+docs {
+  Validates, then replaces rules.yaml atomically. The previous file is kept as rules.yaml.bak. Unsaved plans become outdated.
+}

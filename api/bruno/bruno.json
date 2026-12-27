@@ -1,0 +1,6 @@
+{
+  "version": "1",
+  "name": "Valkyrie local API",
+  "type": "collection",
+  "ignore": ["node_modules", ".git"]
+}

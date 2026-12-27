@@ -1,0 +1,15 @@
+meta {
+  name: List rows
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/plans/{{planId}}/rows?offset=0&limit=100&action=&q=
+  body: none
+  auth: inherit
+}
+
+docs {
+  Paged rows. action: copy, skip, excluded or failed. q searches source, destination and reason.
+}

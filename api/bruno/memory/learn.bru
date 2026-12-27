@@ -1,0 +1,23 @@
+meta {
+  name: Suggest a rule
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/memory/suggestions
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "plan_id": "{{planId}}",
+    "row_id": 0,
+    "category": "Raw"
+  }
+}
+
+docs {
+  Turns a correction into a suggestion. Saves nothing.
+}

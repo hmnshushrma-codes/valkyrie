@@ -1,0 +1,26 @@
+meta {
+  name: Validate rules
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/rules/validate
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "pattern": "{category}",
+    "lrf": "with_video",
+    "duplicates": "skip",
+    "bundles": "skip",
+    "video_time": "utc",
+    "rules": []
+  }
+}
+
+docs {
+  Checks rules without saving.
+}

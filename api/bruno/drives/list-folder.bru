@@ -1,0 +1,15 @@
+meta {
+  name: List folder
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/folders?path={{folder}}
+  body: none
+  auth: inherit
+}
+
+docs {
+  Sub-folders only. Files are never listed and never read. The path must be absolute and clean (no . or ..).
+}

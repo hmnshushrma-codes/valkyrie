@@ -1,0 +1,22 @@
+meta {
+  name: Start scan
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/scans
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "source": "{{source}}",
+    "dest": "{{dest}}"
+  }
+}
+
+docs {
+  Read-only. Returns a job; when it succeeds, job.plan_id is the new plan. Refused if the folders are the same or nested.
+}

@@ -1,0 +1,15 @@
+meta {
+  name: List drives
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/drives
+  body: none
+  auth: inherit
+}
+
+docs {
+  Home folder and mounted drives.
+}

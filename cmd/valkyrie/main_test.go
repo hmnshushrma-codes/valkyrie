@@ -120,7 +120,7 @@ func TestApplyAndUndoCLI(t *testing.T) {
 	}
 	_, list, _ := runCLI("undo")
 	id := strings.Fields(list)[0]
-	if !strings.Contains(list, "finished") {
+	if !strings.Contains(list, "2 copied") {
 		t.Fatalf("list: %s", list)
 	}
 	if code, stdout, stderr := runCLI("undo", "--run", id, "--yes"); code != 0 || !strings.Contains(stdout, "Removed: 2 files") {
@@ -128,6 +128,14 @@ func TestApplyAndUndoCLI(t *testing.T) {
 	}
 	if _, err := os.Stat(dst); !os.IsNotExist(err) {
 		t.Fatal("undo left the destination folder")
+	}
+	// An undone run reads "undone", never "0 copied", in both lists.
+	_, list, _ = runCLI("undo")
+	_, mem, _ := runCLI("memory")
+	for name, out := range map[string]string{"undo": list, "memory": mem} {
+		if !strings.Contains(out, id+"  undone") || strings.Contains(out, "0 copied") {
+			t.Errorf("%s list after undo:\n%s", name, out)
+		}
 	}
 }
 
@@ -194,5 +202,57 @@ func TestCorruptMemoryStopsScan(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(db); string(b) != string(junk) {
 		t.Fatal("damaged database was changed")
+	}
+}
+
+func TestScanUsesHomeRulesFile(t *testing.T) {
+	src, dst, base := setup(t)
+	home := filepath.Join(base, "home")
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	scanTo := func(name string, extra ...string) (int, string, []plan.Entry) {
+		out := filepath.Join(base, name)
+		args := append([]string{"scan", "--source", src, "--dest", dst, "--out", out}, extra...)
+		code, _, errs := runCLI(args...)
+		rows, _ := plan.ReadFile(out)
+		return code, errs, rows
+	}
+	dest := func(rows []plan.Entry, suffix string) string {
+		for _, r := range rows {
+			if strings.HasSuffix(r.Source, suffix) {
+				return r.Destination
+			}
+		}
+		return ""
+	}
+	// Missing file: built-in defaults ({category}/{year}/{month}).
+	code, errs, rows := scanTo("a.csv")
+	if code != 0 || !strings.Contains(dest(rows, "a.txt"), filepath.Join("Documents", "")) {
+		t.Fatalf("defaults: %d %s %v", code, errs, rows)
+	}
+	// Present file: used.
+	if err := os.WriteFile(filepath.Join(home, "rules.yaml"), []byte("pattern: \"{year}/{month}/{category}\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, _, rows = scanTo("b.csv")
+	if d := dest(rows, "a.txt"); !strings.HasSuffix(filepath.Dir(d), "Documents") || strings.Contains(d, filepath.Join("Documents", "20")) {
+		t.Fatalf("home rules not used: %s", d)
+	}
+	// --rules overrides it.
+	override := filepath.Join(base, "other.yaml")
+	if err := os.WriteFile(override, []byte("pattern: \"{category}\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, _, rows = scanTo("c.csv", "--rules", override)
+	if d := dest(rows, "a.txt"); filepath.Base(filepath.Dir(d)) != "Documents" || strings.Contains(d, "20") && strings.Contains(filepath.Dir(d), string(filepath.Separator)+"20") {
+		t.Fatalf("--rules not used: %s", d)
+	}
+	// Invalid file: stops.
+	if err := os.WriteFile(filepath.Join(home, "rules.yaml"), []byte("pattern: nope\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, errs, _ := scanTo("d.csv"); code == 0 || !strings.Contains(errs, "pattern") {
+		t.Fatalf("invalid rules accepted: %d %s", code, errs)
 	}
 }

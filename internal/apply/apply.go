@@ -142,9 +142,11 @@ func Apply(ctx context.Context, opt Options) (*Report, error) {
 	if opt.RunsDir == "" {
 		return nil, errors.New("no runs folder")
 	}
-	if err := os.MkdirAll(opt.RunsDir, 0o700); err != nil {
+	unlock, err := lockRuns(opt.RunsDir)
+	if err != nil {
 		return nil, err
 	}
+	defer unlock()
 	a := &applier{
 		ctx: ctx, opt: opt, st: opt.Storage, roots: roots, rows: entries,
 		mode:    modeRename,
