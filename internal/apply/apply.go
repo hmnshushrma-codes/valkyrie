@@ -21,10 +21,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/valkyrie-sorter/valkyrie/internal/muninn"
-	"github.com/valkyrie-sorter/valkyrie/internal/pathsafe"
-	"github.com/valkyrie-sorter/valkyrie/internal/plan"
-	"github.com/valkyrie-sorter/valkyrie/internal/storage"
+	"github.com/hmnshushrma-codes/valkyrie/internal/muninn"
+	"github.com/hmnshushrma-codes/valkyrie/internal/pathsafe"
+	"github.com/hmnshushrma-codes/valkyrie/internal/plan"
+	"github.com/hmnshushrma-codes/valkyrie/internal/storage"
 )
 
 // How a file is put in place.

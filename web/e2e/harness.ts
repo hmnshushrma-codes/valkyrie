@@ -45,7 +45,7 @@ export class Server {
     this.tokenFile = join(this.box.root, "e2e.valkyrie-token");
     this.proc = spawn(process.env.VALKYRIE_E2E_BIN!, ["serve", "--port", "0", "--no-open", "--token-file", this.tokenFile], {
       env: {
-        PATH: process.env.PATH ?? "",
+        ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("VALKYRIE_"))),
         VALKYRIE_HOME: this.box.home,
         VALKYRIE_E2E_DRIVES: this.box.drives,
         VALKYRIE_E2E_FILE_DELAY: this.fileDelay,
@@ -94,15 +94,20 @@ export class Server {
     return (await r.json()) as T;
   }
 
-  /** Stops like Ctrl-C. */
+  /**
+   * Stops cleanly: Ctrl-C (SIGINT) on macOS and Linux. Windows cannot send
+   * Ctrl-C to a child process, so there the e2e-only build stops when its
+   * stdin closes; release builds do not have that switch.
+   */
   async stop() {
     if (this.proc.exitCode !== null) return;
     const done = new Promise((r) => this.proc.once("exit", r));
-    this.proc.kill("SIGINT");
+    if (process.platform === "win32") this.proc.stdin.end();
+    else this.proc.kill("SIGINT");
     await done;
   }
 
-  /** Kills without any chance to clean up, like a crash or power cut. */
+  /** Kills without any chance to clean up, like a crash (TerminateProcess on Windows). */
   async kill() {
     const done = new Promise((r) => this.proc.once("exit", r));
     this.proc.kill("SIGKILL");
@@ -138,12 +143,13 @@ export async function guard(context: BrowserContext, page: Page) {
   };
 }
 
-/** Runs axe on the page and saves a screenshot named after the screen. */
+/** Runs axe on the page (every browser) and saves a screenshot (Chromium only). */
 export async function screen(page: Page, info: TestInfo, name: string) {
   await page.waitForTimeout(50);
   const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "best-practice"]).analyze();
   const summary = results.violations.map((v) => `${v.id} (${v.impact}): ${v.help} — ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(" | ")}`);
   expect(summary, `accessibility violations on ${name}`).toEqual([]);
+  if (info.project.name !== "chromium") return;
   const path = join(import.meta.dirname, "..", "screenshots", `${name}.png`);
   await page.screenshot({ path, fullPage: true });
   await info.attach(name, { path, contentType: "image/png" });

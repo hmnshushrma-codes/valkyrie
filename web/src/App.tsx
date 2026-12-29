@@ -3,11 +3,13 @@ import { call, client, connection, errorText, startSession } from "./api/client"
 import { Guide } from "./components/Guide";
 import { Logo } from "./components/Logo";
 import { DisconnectedView, Loading } from "./components/States";
-import { useFlow, wizard, type Step } from "./flow";
+import { sidePages, useFlow, wizard, type Step } from "./flow";
 import { Apply } from "./screens/Apply";
 import { Done } from "./screens/Done";
 import { Folders } from "./screens/Folders";
+import { Help } from "./screens/Help";
 import { Muninn } from "./screens/Muninn";
+import { Profile } from "./screens/Profile";
 import { Review } from "./screens/Review";
 import { Rules } from "./screens/Rules";
 import { Splash } from "./screens/Splash";
@@ -21,6 +23,8 @@ const lineFor: Record<Step, LineId> = {
   apply: "review",
   done: "done",
   memory: "memory",
+  profile: "welcome",
+  help: "welcome",
 };
 
 function SignedOut({ reason }: { reason?: string }) {
@@ -154,14 +158,23 @@ export function App() {
             ))}
           </ol>
         </nav>
-        <button
-          type="button"
-          className={`ghost ${step === "memory" ? "active" : ""}`}
-          aria-current={step === "memory" ? "page" : undefined}
-          onClick={() => flow.update((f) => (f.step === "memory" ? { step: f.back ?? "folders" } : { step: "memory", back: f.step }))}
-        >
-          Memory
-        </button>
+        {(["memory", "profile", "help"] as const).map((page) => (
+          <button
+            key={page}
+            type="button"
+            className={`ghost ${step === page ? "active" : ""}`}
+            aria-current={step === page ? "page" : undefined}
+            onClick={() =>
+              flow.update((f) =>
+                f.step === page
+                  ? { step: f.back ?? "folders" }
+                  : { step: page, back: sidePages.includes(f.step) ? f.back : f.step },
+              )
+            }
+          >
+            {{ memory: "Memory", profile: "Profile", help: "Help" }[page]}
+          </button>
+        ))}
       </header>
       {conn === "offline" && (
         <div className="banner" role="alert">
@@ -176,6 +189,8 @@ export function App() {
           {step === "apply" && flow.flow.planId && <Apply flow={flow} say={setLine} />}
           {step === "done" && <Done flow={flow} />}
           {step === "memory" && <Muninn flow={flow} />}
+          {step === "profile" && <Profile />}
+          {step === "help" && <Help />}
           {(step === "review" || step === "apply") && !flow.flow.planId && (
             <p>
               No plan yet.{" "}

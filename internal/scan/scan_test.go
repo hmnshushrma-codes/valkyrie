@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/valkyrie-sorter/valkyrie/internal/fixture"
-	"github.com/valkyrie-sorter/valkyrie/internal/pathsafe"
-	"github.com/valkyrie-sorter/valkyrie/internal/plan"
-	"github.com/valkyrie-sorter/valkyrie/internal/rules"
+	"github.com/hmnshushrma-codes/valkyrie/internal/fixture"
+	"github.com/hmnshushrma-codes/valkyrie/internal/pathsafe"
+	"github.com/hmnshushrma-codes/valkyrie/internal/plan"
+	"github.com/hmnshushrma-codes/valkyrie/internal/rules"
 )
 
 // A mid-month noon date never changes month across time zones.
@@ -145,10 +145,12 @@ func TestCategories(t *testing.T) {
 	e := newEnv(t)
 	files := map[string]string{
 		"a.MP4": "Videos", "b.mov": "Videos", "c.mkv": "Videos",
-		"d.JPG": "Photos", "e.jpeg": "Photos", "f.png": "Photos", "g.heic": "Photos", "h.dng": "Photos",
-		"i.pdf": "Documents", "j.docx": "Documents", "k.xlsx": "Documents", "l.txt": "Documents", "m.md": "Documents",
+		"d.JPG": "Images", "e.jpeg": "Images", "f.png": "Images", "g.heic": "Images", "h.dng": "Raw photos",
+		"i.pdf": "Documents", "j.docx": "Documents", "k.xlsx": "Spreadsheets", "l.txt": "Documents", "m.md": "Documents",
 		"n.mp3": "Audio", "o.wav": "Audio", "p.m4a": "Audio",
-		"q.zip": "Others", "noext": "Others", "orphan.srt": "Others", "orphan.lrf": "Others",
+		"q.zip": "Archives", "r.epub": "eBooks", "s.pptx": "Presentations", "t.psd": "Design", "u.ttf": "Fonts",
+		"v.py": "Code", "w.dmg": "Installers", "x.stl": "3D models", "y.CR3": "Raw photos",
+		"noext": "Others", "orphan.srt": "Others", "orphan.lrf": "Others", "z.unknownext": "Others",
 	}
 	for name := range files {
 		e.file(name, []byte("content of "+name))
@@ -170,7 +172,11 @@ func TestExifDate(t *testing.T) {
 	e.file("raw.dng", fixture.TIFF(shot))
 	res := e.run(rules.Default(), nil)
 	for _, n := range []string{"exif.jpg", "phone.heic", "raw.dng"} {
-		if got := e.dest(res, n); got != "Photos/2021/05/"+n {
+		cat := "Images"
+		if n == "raw.dng" {
+			cat = "Raw photos"
+		}
+		if got := e.dest(res, n); got != cat+"/2021/05/"+n {
 			t.Errorf("%s: %s", n, got)
 		}
 		it := e.find(res, n)
@@ -178,7 +184,7 @@ func TestExifDate(t *testing.T) {
 			t.Errorf("%s: date source %q reason %q", n, it.DateSource, it.Reason)
 		}
 	}
-	if got := e.dest(res, "plain.jpg"); got != "Photos/2020/02/plain.jpg" {
+	if got := e.dest(res, "plain.jpg"); got != "Images/2020/02/plain.jpg" {
 		t.Errorf("plain.jpg: %s", got)
 	}
 	if e.find(res, "plain.jpg").DateSource != DateModified {
@@ -310,7 +316,7 @@ func TestPrecedence(t *testing.T) {
 	if got := e.dest(res, "Screen Shot 1.png"); got != "Screenshots/Screen Shot 1.png" {
 		t.Errorf("screenshot: %s", got)
 	}
-	if got := e.dest(res, "normal.png"); got != "Photos/normal.png" {
+	if got := e.dest(res, "normal.png"); got != "Images/normal.png" {
 		t.Errorf("normal: %s", got)
 	}
 }
@@ -408,7 +414,7 @@ func TestCaseInsensitiveClash(t *testing.T) {
 	e.file("three/photo.jpg", fixture.PlainJPEG("three"))
 	res := e.run(cfg(func(c *rules.Config) { c.Pattern = rules.PatternCategory }), nil)
 	got := []string{e.dest(res, "one/Photo.jpg"), e.dest(res, "three/photo.jpg"), e.dest(res, "two/PHOTO.JPG")}
-	want := []string{"Photos/Photo.jpg", "Photos/photo (2).jpg", "Photos/PHOTO (3).JPG"}
+	want := []string{"Images/Photo.jpg", "Images/photo (2).jpg", "Images/PHOTO (3).JPG"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v want %v", got, want)
 	}
@@ -803,5 +809,48 @@ func TestGroupAndDuplicateLinks(t *testing.T) {
 	}
 	if d := e.find(res, "old/DJI_0001.MP4").DupOf; d != video {
 		t.Errorf("dup link %q", d)
+	}
+}
+
+func TestCategoryByContent(t *testing.T) {
+	e := newEnv(t)
+	e.file("scan0001", fixture.PNG(time.Date(2020, 1, 1, 0, 0, 0, 0, time.Local))) // no extension
+	e.file("backup.bak", fixture.Zip())                                            // unknown extension
+	e.file("invoice", fixture.PDF(time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)))
+	e.file("notes", []byte("just some text\n"))
+	e.file("photo.jpg", append(fixture.Zip(), 0)) // a known extension wins over content
+	res := e.run(cfg(func(c *rules.Config) { c.Pattern = rules.PatternCategory }), nil)
+	for name, want := range map[string]string{
+		"scan0001": "Images", "backup.bak": "Archives", "invoice": "Documents", "notes": "Others", "photo.jpg": "Images",
+	} {
+		if got := e.dest(res, name); got != want+"/"+name {
+			t.Errorf("%s: got %s want %s", name, got, want)
+		}
+	}
+	if r := e.find(res, "backup.bak").Reason; !strings.HasPrefix(r, "Archives by file content") {
+		t.Errorf("reason %q", r)
+	}
+	if r := e.find(res, "notes").Reason; !strings.HasPrefix(r, "Others by file type") {
+		t.Errorf("reason %q", r)
+	}
+}
+
+func TestDocumentDatesUsed(t *testing.T) {
+	e := newEnv(t)
+	e.file("report.pdf", fixture.PDF(time.Date(2019, 6, 15, 12, 0, 0, 0, time.UTC)))
+	e.file("letter.docx", fixture.DOCX(time.Date(2018, 3, 10, 12, 0, 0, 0, time.UTC)))
+	e.file("old.pdf", fixture.PDFNoDate())
+	res := e.run(cfg(func(c *rules.Config) { c.Pattern = rules.PatternCategoryYear }), nil)
+	if got := e.dest(res, "report.pdf"); got != "Documents/2019/report.pdf" {
+		t.Errorf("pdf: %s", got)
+	}
+	if got := e.dest(res, "letter.docx"); got != "Documents/2018/letter.docx" {
+		t.Errorf("docx: %s", got)
+	}
+	if it := e.find(res, "report.pdf"); it.DateSource != DateDocument || !strings.HasSuffix(it.Reason, "date from document metadata") {
+		t.Errorf("%q %q", it.DateSource, it.Reason)
+	}
+	if it := e.find(res, "old.pdf"); it.DateSource != DateModified {
+		t.Errorf("unreadable pdf: %q", it.DateSource)
 	}
 }

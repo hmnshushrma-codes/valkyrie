@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { lines, type LineId, type Mood } from "../voice/lines";
+import { useVoiceSettings, voiceSettings } from "../voice/settings";
 import { speak, stop } from "../voice/speak";
-
-const MUTE_KEY = "valkyrie.muted";
+import { VoiceGraph } from "./VoiceGraph";
 
 function Face({ mood }: { mood: Mood }) {
   // An original, simple character: helmet with small wings, round face.
@@ -25,19 +25,17 @@ function Face({ mood }: { mood: Mood }) {
   );
 }
 
-/** The guide: a face, a speech bubble with the line's text, and a mute toggle. */
+/** The guide: a face, a speech bubble with the line's text, a voice graph and a mute toggle. */
 export function Guide({ line }: { line: LineId }) {
-  const [muted, setMuted] = useState(() => localStorage.getItem(MUTE_KEY) === "1");
+  const { muted, voice } = useVoiceSettings();
   const l = lines[line];
   useEffect(() => {
-    if (!muted) speak(line, l.text);
+    if (!muted) speak(line, l.text, voice);
     return stop;
-  }, [line, muted, l.text]);
+  }, [line, muted, voice, l.text]);
   const toggle = () => {
-    const next = !muted;
-    localStorage.setItem(MUTE_KEY, next ? "1" : "0");
-    setMuted(next);
-    if (next) stop();
+    voiceSettings.setMuted(!muted);
+    if (!muted) stop();
   };
   return (
     <aside className="guide" aria-label="Guide">
@@ -45,6 +43,7 @@ export function Guide({ line }: { line: LineId }) {
       <p className="bubble" role="status" aria-live="polite" data-line={line}>
         {l.text}
       </p>
+      {!muted && <VoiceGraph />}
       <button type="button" className="ghost mute" onClick={toggle} aria-pressed={!muted}>
         {muted ? "Voice off" : "Voice on"}
       </button>

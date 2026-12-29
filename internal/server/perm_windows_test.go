@@ -6,9 +6,9 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// checkOwnerOnly reads the file's DACL back: it must be protected (no
+// assertOwnerOnly reads the file's DACL back: it must be protected (no
 // inherited entries) and allow only the current user.
-func checkOwnerOnly(t *testing.T, path string) {
+func assertOwnerOnly(t *testing.T, path string) {
 	t.Helper()
 	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
 	if err != nil {

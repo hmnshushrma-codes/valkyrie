@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { lines, stripTags } from "./lines";
-import { localVoices, speak } from "./speak";
+import { localVoices, pickVoice, speak } from "./speak";
 
 describe("voice lines", () => {
   it("strips performance tags", () => {
@@ -79,6 +79,35 @@ describe("speech", () => {
       },
     );
     speak("done", "All done");
-    expect(created).toEqual(["./voice/done.wav"]);
+    expect(created).toEqual(["./voice/tara/done.m4a"]);
+  });
+
+  it("never picks a novelty voice, and prefers natural ones", () => {
+    const v = (name: string, lang = "en-US", extra: Partial<SpeechSynthesisVoice> = {}) =>
+      ({ name, lang, localService: true, default: false, voiceURI: name, ...extra }) as SpeechSynthesisVoice;
+    const mac = [v("Albert"), v("Bad News"), v("Bubbles"), v("Daniel", "en-GB"), v("Eddy (English (US))"), v("Samantha"), v("Zarvox")];
+    expect(pickVoice(mac, "en-US")?.name).toBe("Samantha");
+    expect(pickVoice(mac, "en-GB")?.name).toBe("Daniel");
+    expect(pickVoice([...mac, v("Ava (Premium)")], "en-GB")?.name).toBe("Ava (Premium)");
+    expect(pickVoice([...mac, v("Karen (Enhanced)", "en-AU")], "en-US")?.name).toBe("Karen (Enhanced)");
+    expect(pickVoice([v("Albert"), v("Zarvox"), v("eSpeak English")], "en-US")).toBeUndefined();
+    expect(pickVoice([v("Samantha"), v("Amélie", "fr-CA")], "fr-FR")?.name).toBe("Amélie");
+    expect(pickVoice([v("Cloud", "en-US", { localService: false })], "en-US")).toBeUndefined();
+  });
+
+  it("waits for the voice list when the browser loads it late", async () => {
+    let voices: Partial<SpeechSynthesisVoice>[] = [];
+    const spoken = fakeSpeech([]);
+    const listeners: (() => void)[] = [];
+    const synth = globalThis.speechSynthesis as unknown as Record<string, unknown>;
+    synth.getVoices = () => voices;
+    synth.addEventListener = (_: string, f: () => void) => listeners.push(f);
+    synth.removeEventListener = () => undefined;
+    speak("welcome", "Hello");
+    await new Promise((r) => setTimeout(r, 5));
+    expect(spoken).toHaveLength(0);
+    voices = [{ name: "Albert", lang: "en-US", localService: true }, { name: "Samantha", lang: "en-US", localService: true }];
+    listeners.forEach((f) => f());
+    expect((spoken[0]!.voice as SpeechSynthesisVoice).name).toBe("Samantha");
   });
 });

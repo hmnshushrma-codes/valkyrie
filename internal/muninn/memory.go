@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/valkyrie-sorter/valkyrie/internal/rules"
+	"github.com/hmnshushrma-codes/valkyrie/internal/rules"
 )
 
 func seedSQL() string {
@@ -19,8 +19,12 @@ func seedSQL() string {
 		if i > 0 {
 			b.WriteString(", ")
 		}
-		fmt.Fprintf(&b, "('%s', '%s', 'builtin')", e, rules.CategoryForExt(e))
+		fmt.Fprintf(&b, "('%s', '%s', 'builtin')", e, strings.ReplaceAll(rules.CategoryForExt(e), "'", "''"))
 	}
+	// Re-running it refreshes the built-in types; a type the user set with a
+	// rule keeps the user's category.
+	b.WriteString(" ON CONFLICT (ext) DO UPDATE SET category = excluded.category, origin = 'builtin'" +
+		" WHERE file_types.origin <> 'rule'")
 	return b.String()
 }
 

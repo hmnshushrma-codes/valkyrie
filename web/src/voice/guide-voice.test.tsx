@@ -3,6 +3,7 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Guide } from "../components/Guide";
+import { voiceSettings } from "./settings";
 import { speak } from "./speak";
 
 type AudioMode = "plays" | "missing" | "blocked" | "throws";
@@ -62,7 +63,7 @@ describe("voice fallback", () => {
     const { audio, speech } = fakeVoice("plays", [local]);
     speak("done", "All done");
     await tick();
-    expect(audio.played).toEqual(["./voice/done.wav"]);
+    expect(audio.played).toEqual(["./voice/tara/done.m4a"]);
     expect(speech.spoken).toEqual([]);
   });
   it("falls back to a local browser voice when the file is missing", async () => {
@@ -108,11 +109,12 @@ describe("Guide mute", () => {
     const { audio } = fakeVoice("plays");
     render(<Guide line="welcome" />);
     await tick();
-    expect(audio.played).toEqual(["./voice/welcome.wav"]);
+    expect(audio.played).toEqual(["./voice/tara/welcome.m4a"]);
     expect(screen.getByRole("status")).toHaveTextContent("Welcome!");
   });
   it("says nothing when muted, but still shows the text", async () => {
     localStorage.setItem("valkyrie.muted", "1");
+    voiceSettings.reload();
     const { audio, speech } = fakeVoice("missing", [local]);
     render(<Guide line="welcome" />);
     await tick();
@@ -139,11 +141,12 @@ describe("Guide mute", () => {
   });
   it("unmuting speaks the current line", async () => {
     localStorage.setItem("valkyrie.muted", "1");
+    voiceSettings.reload();
     const { audio } = fakeVoice("plays");
     render(<Guide line="memory" />);
     await userEvent.click(screen.getByRole("button", { name: "Voice off" }));
     await tick();
-    expect(audio.played).toEqual(["./voice/memory.wav"]);
+    expect(audio.played).toEqual(["./voice/tara/memory.m4a"]);
     expect(localStorage.getItem("valkyrie.muted")).toBe("0");
   });
   it("a new line replaces the one playing", async () => {
@@ -152,7 +155,7 @@ describe("Guide mute", () => {
     await tick();
     rerender(<Guide line="review" />);
     await tick();
-    expect(audio.played).toEqual(["./voice/rules.wav", "./voice/review.wav"]);
+    expect(audio.played).toEqual(["./voice/tara/rules.m4a", "./voice/tara/review.m4a"]);
     expect(audio.paused).toBeGreaterThan(0);
   });
 });

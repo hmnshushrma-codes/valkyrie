@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 /** Builds the UI and an e2e binary (test-only settings) into a temp folder. */
 export default function globalSetup() {
   const web = resolve(import.meta.dirname, "..");
-  execFileSync("npx", ["vite", "build"], { cwd: web, stdio: "inherit" });
+  execFileSync("npx", ["vite", "build"], { cwd: web, stdio: "inherit", shell: process.platform === "win32" });
   const dir = mkdtempSync(join(tmpdir(), "valkyrie-e2e-bin-"));
   const bin = join(dir, process.platform === "win32" ? "valkyrie.exe" : "valkyrie");
   execFileSync("go", ["build", "-tags", "e2e", "-o", bin, "./cmd/valkyrie"], {

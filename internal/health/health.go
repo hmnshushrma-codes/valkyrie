@@ -6,8 +6,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/valkyrie-sorter/valkyrie/internal/drives"
-	"github.com/valkyrie-sorter/valkyrie/internal/rules"
+	"github.com/hmnshushrma-codes/valkyrie/internal/drives"
+	"github.com/hmnshushrma-codes/valkyrie/internal/rules"
 )
 
 // Check IDs, in the order the splash shows them.

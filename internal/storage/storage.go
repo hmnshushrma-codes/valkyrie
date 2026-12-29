@@ -25,6 +25,20 @@ type Volume struct {
 	Free   uint64 // bytes available to this user
 }
 
+// normalizeFSType turns a Windows file system name ("NTFS", "FAT32",
+// "exFAT") into the lower-case names used on every platform.
+func normalizeFSType(name string) string {
+	n := strings.ToLower(name)
+	if n == "fat32" || n == "fat" || n == "fat16" || n == "fat12" {
+		return "fat"
+	}
+	return n
+}
+
+// HasNoPermissions reports whether the file system stores no owner or
+// permissions (FAT and exFAT). Modes seen there come from mount options.
+func (v Volume) HasNoPermissions() bool { return v.IsFAT() || v.FSType == "exfat" }
+
 // IsFAT reports whether files are limited to 4 GiB - 1 byte.
 func (v Volume) IsFAT() bool {
 	switch v.FSType {

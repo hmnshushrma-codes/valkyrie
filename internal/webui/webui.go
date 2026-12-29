@@ -4,6 +4,7 @@ package webui
 import (
 	"embed"
 	"io/fs"
+	"mime"
 	"net/http"
 	"path"
 	"strings"
@@ -36,6 +37,10 @@ func SecurityHeaders(h http.Header) {
 
 // Handler serves files from the UI. Unknown paths get 404, except "/",
 // which serves index.html.
+// The guide's voice clips. Go's built-in table lacks .m4a, and the system
+// table differs per OS (or is missing), so set it here.
+func init() { _ = mime.AddExtensionType(".m4a", "audio/mp4") }
+
 func Handler(files fs.FS) http.Handler {
 	fileServer := http.FileServer(http.FS(files))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

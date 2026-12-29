@@ -17,8 +17,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/valkyrie-sorter/valkyrie/internal/plan"
-	"github.com/valkyrie-sorter/valkyrie/internal/scan"
+	"github.com/hmnshushrma-codes/valkyrie/internal/plan"
+	"github.com/hmnshushrma-codes/valkyrie/internal/scan"
 )
 
 var hexID = regexp.MustCompile(`^[0-9a-f]{16}$`)

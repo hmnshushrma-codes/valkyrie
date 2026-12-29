@@ -1,0 +1,290 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Every job is read-only. Third-party actions are pinned to commit SHAs;
+# Dependabot keeps the pins current.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Formatting
+        shell: bash
+        run: |
+          unformatted=$(gofmt -l cmd internal tools repo_test.go)
+          if [ -n "$unformatted" ]; then echo "Run gofmt on:"; echo "$unformatted"; exit 1; fi
+      - name: Vet (release and e2e builds)
+        run: |
+          go vet ./...
+          go vet -tags e2e ./...
+      - name: Tests with the race detector
+        env:
+          CGO_ENABLED: "1"
+        run: go test -race -count=1 ./...
+      - name: e2e-only switches (stop on stdin EOF)
+        run: go test -count=1 -tags e2e -run E2E -v ./cmd/valkyrie
+      - name: Token file is owner-only (DACL read back on Windows, mode and owner elsewhere)
+        run: go test -count=1 -run "^TestTokenFile$" -v ./internal/server
+      - name: File lock holds across processes and is released on kill
+        run: go test -count=1 -run "TestLockAcrossProcesses|TestLockReleasedWhenHolderIsKilled|TestOnlyOneApplyOrUndo" -v ./internal/apply
+
+  web:
+    name: Web UI (types, unit tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - name: API types match api/openapi.yaml
+        run: npm run check:api
+      - name: Type check (strict)
+        run: npx tsc -b
+      - name: Vitest
+        run: npx vitest run
+
+  e2e:
+    name: End-to-end (${{ matrix.os }}, ${{ matrix.browsers }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            browsers: chromium firefox webkit
+            projects: --project=chromium --project=firefox --project=webkit
+          - os: macos-latest
+            browsers: chromium
+            projects: --project=chromium
+          - os: windows-latest
+            browsers: chromium
+            projects: --project=chromium
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install
+        working-directory: web
+        run: |
+          npm ci
+          npx playwright install --with-deps ${{ matrix.browsers }}
+      - name: Playwright against the real binary (temp folders only)
+        working-directory: web
+        run: npx playwright test ${{ matrix.projects }}
+      - name: Keep the report and screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-${{ matrix.os }}
+          path: |
+            web/playwright-report
+            web/screenshots
+          retention-days: 14
+          if-no-files-found: ignore
+
+  audit:
+    name: Known vulnerabilities
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: web/.nvmrc
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+      - name: npm audit (shipped dependencies)
+        working-directory: web
+        run: npm audit --omit=dev --audit-level=high
+
+  # FAT32 and exFAT. Each OS has a probe job and a test job. The probe tries
+  # to create the volumes; if the runner can't, it adds a warning and the
+  # test job is skipped (shown as skipped, never as passed). Once the probe
+  # succeeds, the test job must create the volumes itself or fail.
+
+  volumes-probe-linux:
+    name: FAT/exFAT probe (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      ok: ${{ steps.probe.outputs.ok }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: probe
+        shell: bash
+        run: |
+          if tools/ci/volumes-linux.sh up "$RUNNER_TEMP/vk"; then
+            tools/ci/volumes-linux.sh down "$RUNNER_TEMP/vk"
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning title=FAT/exFAT not tested on Linux::This runner could not create FAT32/exFAT volumes. The FAT/exFAT test job is skipped."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  volumes-linux:
+    name: FAT/exFAT tests (Linux)
+    needs: volumes-probe-linux
+    if: needs.volumes-probe-linux.outputs.ok == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Create and mount the volumes
+        run: tools/ci/volumes-linux.sh up "$RUNNER_TEMP/vk"
+      - name: Copy, race, crash, resume and undo; token file refused
+        env:
+          VALKYRIE_REQUIRE_VOLUMES: "1"
+        run: go test -count=1 -v -run "TestOnVolumes|TestTokenFileOnVolumes" ./internal/apply ./internal/server
+      - name: Unmount
+        if: always()
+        run: tools/ci/volumes-linux.sh down "$RUNNER_TEMP/vk"
+
+  volumes-probe-macos:
+    name: FAT/exFAT probe (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 10
+    outputs:
+      ok: ${{ steps.probe.outputs.ok }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: probe
+        shell: bash
+        run: |
+          if tools/ci/volumes-macos.sh up "$RUNNER_TEMP/vk"; then
+            tools/ci/volumes-macos.sh down "$RUNNER_TEMP/vk"
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning title=FAT/exFAT not tested on macOS::This runner could not create FAT32/exFAT volumes. The FAT/exFAT test job is skipped."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  volumes-macos:
+    name: FAT/exFAT tests (macOS)
+    needs: volumes-probe-macos
+    if: needs.volumes-probe-macos.outputs.ok == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Create and mount the volumes
+        run: tools/ci/volumes-macos.sh up "$RUNNER_TEMP/vk"
+      - name: Copy, race, crash, resume and undo; token file refused
+        env:
+          VALKYRIE_REQUIRE_VOLUMES: "1"
+        run: go test -count=1 -v -run "TestOnVolumes|TestTokenFileOnVolumes" ./internal/apply ./internal/server
+      - name: Unmount
+        if: always()
+        run: tools/ci/volumes-macos.sh down "$RUNNER_TEMP/vk"
+
+  volumes-probe-windows:
+    name: FAT/exFAT probe (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 10
+    outputs:
+      ok: ${{ steps.probe.outputs.ok }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: probe
+        shell: pwsh
+        run: |
+          try {
+            ./tools/ci/volumes-windows.ps1 -Cmd up -Dir "$env:RUNNER_TEMP\vk"
+            ./tools/ci/volumes-windows.ps1 -Cmd down -Dir "$env:RUNNER_TEMP\vk"
+            "ok=true" | Out-File -Append -Encoding utf8 $env:GITHUB_OUTPUT
+          } catch {
+            Write-Output "::warning title=FAT/exFAT not tested on Windows::This runner could not create FAT32/exFAT volumes ($_). The FAT/exFAT test job is skipped."
+            "ok=false" | Out-File -Append -Encoding utf8 $env:GITHUB_OUTPUT
+          }
+
+  volumes-windows:
+    name: FAT/exFAT tests (Windows)
+    needs: volumes-probe-windows
+    if: needs.volumes-probe-windows.outputs.ok == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Create and mount the volumes
+        shell: pwsh
+        run: ./tools/ci/volumes-windows.ps1 -Cmd up -Dir "$env:RUNNER_TEMP\vk"
+      - name: Copy, race, crash, resume and undo; token file refused
+        env:
+          VALKYRIE_REQUIRE_VOLUMES: "1"
+        run: go test -count=1 -v -run "TestOnVolumes|TestTokenFileOnVolumes" ./internal/apply ./internal/server
+      - name: Detach
+        if: always()
+        shell: pwsh
+        run: ./tools/ci/volumes-windows.ps1 -Cmd down -Dir "$env:RUNNER_TEMP\vk"

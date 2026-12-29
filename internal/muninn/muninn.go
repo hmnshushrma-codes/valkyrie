@@ -22,7 +22,7 @@ import (
 )
 
 // SchemaVersion is the schema this build understands.
-const SchemaVersion = 1
+const SchemaVersion = 2
 
 // appID marks the file as Valkyrie's ("VKYR").
 const appID = 0x564b5952
@@ -88,7 +88,14 @@ CREATE TABLE history (
 );
 CREATE INDEX history_by_hash ON history (hash) WHERE state = 'present';
 `},
+	// 2: many more built-in file types (see seedSQL, run after every
+	// migration that changes the built-in list).
+	{2, `SELECT 1`},
 }
+
+// seededAt lists the schema versions after which the built-in file types are
+// (re)written.
+var seededAt = map[int]bool{1: true, 2: true}
 
 // DB is an open Muninn database.
 type DB struct {
@@ -227,7 +234,7 @@ func (m *DB) migrate(ctx context.Context, from int, migs []migration) error {
 			return err
 		}
 		stmts := []string{mg.sql, fmt.Sprintf("PRAGMA user_version = %d", mg.version), fmt.Sprintf("PRAGMA application_id = %d", appID)}
-		if mg.version == 1 {
+		if seededAt[mg.version] {
 			stmts = append(stmts, seedSQL())
 		}
 		for _, s := range stmts {

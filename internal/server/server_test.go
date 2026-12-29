@@ -12,11 +12,14 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"github.com/hmnshushrma-codes/valkyrie/internal/rules"
 )
 
 // env is a running server with a temporary VALKYRIE_HOME, source,
@@ -744,19 +747,19 @@ func TestCancel(t *testing.T) {
 
 func TestLearnConfirmForgetAndRescan(t *testing.T) {
 	e := newEnv(t)
-	e.file("shots/a.cr3", "raw a")
-	e.file("shots/b.cr3", "raw b")
+	e.file("shots/a.fff", "raw a") // a type Valkyrie doesn't know
+	e.file("shots/b.fff", "raw b")
 	e.file("notes.txt", "n")
 	id := e.scan()
-	a := e.rowFor(id, "a.cr3")
-	b := e.rowFor(id, "b.cr3")
+	a := e.rowFor(id, "a.fff")
+	b := e.rowFor(id, "b.fff")
 	if a.Category != "Others" {
 		t.Fatalf("category %s", a.Category)
 	}
 	e.call("PATCH", "/plans/"+id+"/rows", map[string]any{"skip": []int{b.ID}}, 200, nil)
 	var sg map[string]any
 	e.call("POST", "/memory/suggestions", map[string]any{"plan_id": id, "row_id": a.ID, "category": "Raw"}, 200, &sg)
-	if sg["kind"] != "ext" || sg["pattern"] != "cr3" {
+	if sg["kind"] != "ext" || sg["pattern"] != "fff" {
 		t.Fatalf("suggestion %v", sg)
 	}
 	// A suggestion saves nothing.
@@ -791,17 +794,17 @@ func TestLearnConfirmForgetAndRescan(t *testing.T) {
 	if e.plan(nid).Outdated {
 		t.Fatal("new plan outdated")
 	}
-	if r := e.rowFor(nid, "a.cr3"); r.Category != "Raw" || !strings.Contains(r.Reason, "learned rule") {
+	if r := e.rowFor(nid, "a.fff"); r.Category != "Raw" || !strings.Contains(r.Reason, "learned rule") {
 		t.Fatalf("row %+v", r)
 	}
-	if r := e.rowFor(nid, "b.cr3"); !r.Excluded {
+	if r := e.rowFor(nid, "b.fff"); !r.Excluded {
 		t.Fatal("exclusion lost on rescan")
 	}
 	// A changed file loses its exclusion and is reported.
-	os.WriteFile(filepath.Join(e.src, "shots", "b.cr3"), []byte("raw b, edited"), 0o644)
+	os.WriteFile(filepath.Join(e.src, "shots", "b.fff"), []byte("raw b, edited"), 0o644)
 	e.call("POST", "/plans/"+nid+"/rescan", nil, 202, &j)
 	j = e.wait(j.ID)
-	if len(j.Result.DroppedExclusions) != 1 || !strings.HasSuffix(j.Result.DroppedExclusions[0], "b.cr3") {
+	if len(j.Result.DroppedExclusions) != 1 || !strings.HasSuffix(j.Result.DroppedExclusions[0], "b.fff") {
 		t.Fatalf("dropped: %+v", j.Result)
 	}
 	// Forget.
@@ -841,7 +844,7 @@ func TestTokenFile(t *testing.T) {
 	if strings.TrimSpace(string(b)) != s.Token() {
 		t.Fatal("token file content")
 	}
-	checkOwnerOnly(t, cfg.TokenFile)
+	assertOwnerOnly(t, cfg.TokenFile)
 	go s.Serve()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -855,5 +858,27 @@ func TestTokenFile(t *testing.T) {
 	os.Mkdir(cfg.TokenFile, 0o700)
 	if _, err := New(cfg); err == nil {
 		t.Fatal("directory replaced")
+	}
+}
+
+func TestFileTypes(t *testing.T) {
+	e := newEnv(t)
+	var got []fileTypeGroup
+	e.call("GET", "/file-types", nil, 200, &got)
+	if len(got) != len(rules.Categories) || got[0].Category != rules.Images || got[len(got)-1].Category != rules.Others {
+		t.Fatalf("%+v", got)
+	}
+	total := 0
+	for _, g := range got {
+		total += len(g.Extensions)
+		if g.Category == rules.Archives && !slices.Contains(g.Extensions, "zip") {
+			t.Errorf("archives %v", g.Extensions)
+		}
+		if g.Category == rules.Others && len(g.Extensions) != 0 {
+			t.Errorf("others %v", g.Extensions)
+		}
+	}
+	if total != len(rules.BuiltinExtensions()) {
+		t.Errorf("%d extensions, want %d", total, len(rules.BuiltinExtensions()))
 	}
 }

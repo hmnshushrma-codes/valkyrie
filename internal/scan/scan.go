@@ -18,10 +18,12 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/valkyrie-sorter/valkyrie/internal/pathsafe"
-	"github.com/valkyrie-sorter/valkyrie/internal/plan"
-	"github.com/valkyrie-sorter/valkyrie/internal/rules"
-	"github.com/valkyrie-sorter/valkyrie/internal/scan/meta"
+	"github.com/gabriel-vasile/mimetype"
+
+	"github.com/hmnshushrma-codes/valkyrie/internal/pathsafe"
+	"github.com/hmnshushrma-codes/valkyrie/internal/plan"
+	"github.com/hmnshushrma-codes/valkyrie/internal/rules"
+	"github.com/hmnshushrma-codes/valkyrie/internal/scan/meta"
 )
 
 // Date sources recorded for each file.
@@ -29,6 +31,7 @@ const (
 	DateEXIF     = "EXIF"
 	DateVideo    = "video metadata"
 	DateModified = "modified time"
+	DateDocument = "document metadata"
 )
 
 // History looks up earlier copies of a file by content. Muninn implements it.
@@ -388,24 +391,32 @@ func errText(err error) string {
 func (s *scanner) captureDate(f *file) (time.Time, string) {
 	ext := rules.Ext(f.name)
 	var read func(io.ReaderAt, int64) (time.Time, error)
-	video := false
+	video, doc := false, false
 	switch ext {
-	case "jpg", "jpeg":
+	case "jpg", "jpeg", "jpe", "jfif":
 		read = meta.ExifJPEG
-	case "heic", "heif":
+	case "heic", "heif", "avif":
 		read = meta.ExifHEIC
-	case "dng", "tif", "tiff":
-		read = meta.ExifTIFF
+	case "tif", "tiff", "dng", "cr2", "nef", "nrw", "arw", "srf", "sr2", "orf", "rw2", "pef", "srw",
+		"3fr", "erf", "kdc", "dcr", "mos", "iiq", "rwl":
+		read = meta.ExifTIFF // these raw formats are TIFF inside
 	case "png":
 		read = meta.ExifPNG
-	case "mp4", "mov", "m4v":
+	case "mp4", "mov", "m4v", "3gp", "3g2", "insv":
 		read, video = meta.VideoCreationTime, true
+	case "pdf":
+		read, doc = meta.PDFCreated, true
+	case "docx", "xlsx", "xlsm", "pptx", "odt", "ods", "odp":
+		read, doc = meta.OfficeCreated, true
 	}
 	if read != nil {
 		if fh, err := os.Open(f.abs); err == nil {
 			t, err := read(fh, f.size)
 			fh.Close()
 			if err == nil {
+				if doc {
+					return t.In(time.Local), DateDocument
+				}
 				if !video {
 					return t, DateEXIF
 				}
@@ -461,8 +472,37 @@ func (s *scanner) classify(f *file) classified {
 		}
 		return classified{r.Category, fmt.Sprintf("%s by %s (%s)", r.Category, label, r.Describe())}
 	}
-	c := rules.CategoryForExt(rules.Ext(f.name))
-	return classified{c, c + " by file type"}
+	ext := rules.Ext(f.name)
+	if rules.IsBuiltinExt(ext) {
+		c := rules.CategoryForExt(ext)
+		return classified{c, c + " by file type"}
+	}
+	// No known extension: look at the first bytes (read-only, at most 3 KiB).
+	if c := sniffCategory(f.abs); c != "" {
+		return classified{c, c + " by file content"}
+	}
+	return classified{rules.Others, rules.Others + " by file type"}
+}
+
+// sniffCategory detects a file's type from its content, for files whose
+// name doesn't say. Any error just means "unknown".
+func sniffCategory(path string) string {
+	fh, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer fh.Close()
+	mt, err := mimetype.DetectReader(fh)
+	if err != nil {
+		return ""
+	}
+	// Most specific first: a .docx is also a zip.
+	for m := mt; m != nil; m = m.Parent() {
+		if c := rules.CategoryForMIME(m.String()); c != "" {
+			return c
+		}
+	}
+	return ""
 }
 
 func (s *scanner) planFiles() error {
@@ -637,7 +677,7 @@ func (s *scanner) planGroup(leader *file, sidecars []*file) {
 		}
 	}
 	for _, sc := range lrfLeave {
-		s.skip(sc.abs, sc.size, sc.hash, fmt.Sprintf("DJI proxy for %s left behind (lrf: leave)", leaderName))
+		s.skip(sc.abs, sc.size, sc.hash, fmt.Sprintf("preview file for %s left behind (lrf: leave)", leaderName))
 	}
 	sidecarDir := func(sc *file, videoDir string) string {
 		if rules.Ext(sc.name) == "lrf" && s.opt.Config.LRF == rules.LRFProxies {

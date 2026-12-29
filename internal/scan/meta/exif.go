@@ -58,7 +58,11 @@ func exifFromTIFF(g region) (time.Time, error) {
 	default:
 		return time.Time{}, ErrNoDate
 	}
-	if bo.Uint16(hdr[2:]) != 42 {
+	// 42 is TIFF. Olympus ORF ("IIRO", "IIRS") and Panasonic RW2 ("IIU")
+	// use their own magic number with the same structure.
+	switch bo.Uint16(hdr[2:]) {
+	case 42, 0x4f52, 0x5352, 0x55:
+	default:
 		return time.Time{}, ErrNoDate
 	}
 	ifd0 := int64(bo.Uint32(hdr[4:]))

@@ -13,17 +13,21 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
-	"github.com/valkyrie-sorter/valkyrie/internal/appdir"
-	"github.com/valkyrie-sorter/valkyrie/internal/apply"
-	"github.com/valkyrie-sorter/valkyrie/internal/muninn"
-	"github.com/valkyrie-sorter/valkyrie/internal/pathsafe"
-	"github.com/valkyrie-sorter/valkyrie/internal/plan"
-	"github.com/valkyrie-sorter/valkyrie/internal/rules"
-	"github.com/valkyrie-sorter/valkyrie/internal/scan"
+	"github.com/hmnshushrma-codes/valkyrie/internal/appdir"
+	"github.com/hmnshushrma-codes/valkyrie/internal/apply"
+	"github.com/hmnshushrma-codes/valkyrie/internal/muninn"
+	"github.com/hmnshushrma-codes/valkyrie/internal/pathsafe"
+	"github.com/hmnshushrma-codes/valkyrie/internal/plan"
+	"github.com/hmnshushrma-codes/valkyrie/internal/rules"
+	"github.com/hmnshushrma-codes/valkyrie/internal/scan"
 )
+
+// version is set at release build time with -ldflags "-X main.version=…".
+var version = "dev"
 
 const usage = `Valkyrie copies files into a sorted folder. It never changes your originals.
 
@@ -34,6 +38,7 @@ Usage:
   valkyrie memory                                  what Valkyrie remembers
   valkyrie memory learn --name FILE --category CAT [--yes]
   valkyrie memory forget --rule ID [--yes]
+  valkyrie --version
   valkyrie serve [--port N] [--no-open] [--token-file NAME.valkyrie-token]
 
 scan writes a manifest (CSV) for you to review. Nothing is copied until you run apply.
@@ -65,6 +70,9 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		err = cmdMemory(ctx, args[1:], stdin, stdout)
 	case "serve":
 		err = cmdServe(ctx, args[1:], stdin, stdout, stderr)
+	case "--version", "version":
+		fmt.Fprintf(stdout, "valkyrie %s (%s/%s, %s)\n", version, runtime.GOOS, runtime.GOARCH, runtime.Version())
+		return 0
 	case "-h", "--help", "help":
 		fmt.Fprint(stdout, usage)
 		return 0

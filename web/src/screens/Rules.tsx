@@ -7,10 +7,17 @@ import type { FlowApi } from "../flow";
 
 type Config = S["RulesConfig"];
 
-const patterns: { value: Config["pattern"]; label: string }[] = [
-  { value: "{category}/{year}/{month}", label: "Category / Year / Month" },
-  { value: "{year}/{month}/{category}", label: "Year / Month / Category" },
-  { value: "{category}", label: "Category only" },
+/** Folder layouts, offered as starting templates. */
+const patterns: { value: Config["pattern"]; label: string; hint: string; example: string }[] = [
+  { value: "{category}", label: "By type", hint: "Good for Downloads and mixed folders", example: "Documents/invoice.pdf" },
+  { value: "{category}/{year}", label: "By type, then year", hint: "Good for documents and paperwork", example: "Documents/2024/invoice.pdf" },
+  {
+    value: "{category}/{year}/{month}",
+    label: "By type, then year and month",
+    hint: "A good default for everything",
+    example: "Images/2024/07/beach.jpg",
+  },
+  { value: "{year}/{month}/{category}", label: "By date, then type", hint: "Good for photos and videos from trips", example: "2024/07/Images/beach.jpg" },
 ];
 
 export function Rules({ flow }: { flow: FlowApi }) {
@@ -116,24 +123,32 @@ export function Rules({ flow }: { flow: FlowApi }) {
           void scan();
         }}
       >
-        <fieldset>
+        <fieldset className="templates">
           <legend>Folder layout</legend>
-          {patterns.map((p) => (
-            <label key={p.value} className="choice">
-              <input type="radio" name="pattern" value={p.value} checked={config.pattern === p.value} onChange={() => set("pattern", p.value)} />
-              {p.label} <code className="muted small">{p.value}</code>
+          <p className="muted small">
+            Files are sorted into types such as Images, Documents, Videos, Archives and Code. Pick how those folders are arranged.
+          </p>
+          {patterns.map((p, i) => (
+            <label key={p.value} className="template">
+              <input
+                type="radio"
+                name="pattern"
+                value={p.value}
+                checked={config.pattern === p.value}
+                aria-label={p.label}
+                aria-describedby={`layout-${i}`}
+                onChange={() => set("pattern", p.value)}
+              />
+              <span>
+                <strong aria-hidden="true">{p.label}</strong>
+                <span id={`layout-${i}`}>
+                  <span className="muted small">{p.hint}.</span> <code className="small">{p.example}</code>
+                </span>
+              </span>
             </label>
           ))}
         </fieldset>
         <div className="grid2">
-          <div className="field">
-            <label htmlFor="lrf">DJI .LRF preview files</label>
-            <select id="lrf" value={config.lrf} onChange={(e) => set("lrf", e.target.value as Config["lrf"])}>
-              <option value="with_video">Keep next to the video</option>
-              <option value="proxies">Put in a Proxies folder</option>
-              <option value="leave">Leave them behind</option>
-            </select>
-          </div>
           <div className="field">
             <label htmlFor="bundles">App bundles and code folders (.app, .git, node_modules…)</label>
             <select id="bundles" value={config.bundles} onChange={(e) => set("bundles", e.target.value as Config["bundles"])}>
@@ -141,14 +156,28 @@ export function Rules({ flow }: { flow: FlowApi }) {
               <option value="copy_whole">Copy them whole, unsorted</option>
             </select>
           </div>
-          <div className="field">
-            <label htmlFor="video_time">Video dates</label>
-            <select id="video_time" value={config.video_time} onChange={(e) => set("video_time", e.target.value as Config["video_time"])}>
-              <option value="utc">Camera time is UTC</option>
-              <option value="local">Camera time is local</option>
-            </select>
-          </div>
         </div>
+        <details className="advanced">
+          <summary>Camera and drone files</summary>
+          <p className="muted small">Only matters if the folder has footage from a camera or drone. The defaults suit most devices.</p>
+          <div className="grid2">
+            <div className="field">
+              <label htmlFor="lrf">Low-resolution preview files (.LRF)</label>
+              <select id="lrf" value={config.lrf} onChange={(e) => set("lrf", e.target.value as Config["lrf"])}>
+                <option value="with_video">Keep next to the video</option>
+                <option value="proxies">Put in a Proxies folder</option>
+                <option value="leave">Leave them behind</option>
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="video_time">Video recording times</label>
+              <select id="video_time" value={config.video_time} onChange={(e) => set("video_time", e.target.value as Config["video_time"])}>
+                <option value="utc">Stored in UTC (most devices)</option>
+                <option value="local">Stored in local time</option>
+              </select>
+            </div>
+          </div>
+        </details>
         <fieldset>
           <legend>Your rules</legend>
           <p className="muted small">Checked first, in order. Learned rules from Memory come after these.</p>

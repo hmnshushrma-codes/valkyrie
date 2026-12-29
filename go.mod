@@ -1,6 +1,8 @@
-module github.com/valkyrie-sorter/valkyrie
+module github.com/hmnshushrma-codes/valkyrie
 
 go 1.26.0
+
+toolchain go1.27.5
 
 require (
 	go.yaml.in/yaml/v3 v3.0.6
@@ -8,6 +10,7 @@ require (
 )
 
 require (
+	github.com/gabriel-vasile/mimetype v1.4.17
 	golang.org/x/sys v0.51.0
 	modernc.org/sqlite v1.64.0
 )

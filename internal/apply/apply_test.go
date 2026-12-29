@@ -17,11 +17,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/valkyrie-sorter/valkyrie/internal/fixture"
-	"github.com/valkyrie-sorter/valkyrie/internal/plan"
-	"github.com/valkyrie-sorter/valkyrie/internal/rules"
-	"github.com/valkyrie-sorter/valkyrie/internal/scan"
-	"github.com/valkyrie-sorter/valkyrie/internal/storage"
+	"github.com/hmnshushrma-codes/valkyrie/internal/fixture"
+	"github.com/hmnshushrma-codes/valkyrie/internal/plan"
+	"github.com/hmnshushrma-codes/valkyrie/internal/rules"
+	"github.com/hmnshushrma-codes/valkyrie/internal/scan"
+	"github.com/hmnshushrma-codes/valkyrie/internal/storage"
 )
 
 var mtime = time.Date(2020, 2, 15, 12, 0, 0, 0, time.Local)
@@ -781,13 +781,19 @@ func TestStripVariant(t *testing.T) {
 func TestOnVolumes(t *testing.T) {
 	list := os.Getenv("VALKYRIE_TEST_VOLUMES")
 	if list == "" {
+		if os.Getenv("VALKYRIE_REQUIRE_VOLUMES") != "" {
+			t.Fatal("VALKYRIE_REQUIRE_VOLUMES is set but VALKYRIE_TEST_VOLUMES is empty")
+		}
 		t.Skip("VALKYRIE_TEST_VOLUMES not set")
 	}
 	for _, vol := range filepath.SplitList(list) {
-		t.Run(filepath.Base(vol), func(t *testing.T) {
+		t.Run(filepath.Base(filepath.Dir(vol))+"-"+filepath.Base(vol), func(t *testing.T) {
 			v, err := storage.Local{}.Volume(vol)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if os.Getenv("VALKYRIE_REQUIRE_VOLUMES") != "" && !v.HasNoPermissions() {
+				t.Fatalf("%s is %q, not FAT or exFAT", vol, v.FSType)
 			}
 			probe := filepath.Join(vol, ".valkyrie-probe-a")
 			write(t, probe, []byte("a"))

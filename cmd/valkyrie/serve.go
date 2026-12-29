@@ -14,8 +14,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/valkyrie-sorter/valkyrie/internal/appdir"
-	"github.com/valkyrie-sorter/valkyrie/internal/server"
+	"github.com/hmnshushrma-codes/valkyrie/internal/appdir"
+	"github.com/hmnshushrma-codes/valkyrie/internal/server"
 )
 
 // serveHooks lets tests and e2e builds change what serve does.
@@ -23,6 +23,10 @@ var serveHooks = struct {
 	openBrowser func(url string) error
 	configure   func(*server.Config)
 	started     func(*server.Server)
+	// stopOnStdinEOF makes serve stop when stdin closes. Only e2e builds
+	// set it (Windows has no Ctrl-C to send to a child process); release
+	// builds keep running, so `valkyrie serve < /dev/null &` works.
+	stopOnStdinEOF bool
 }{openBrowser: openBrowser}
 
 func cmdServe(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
@@ -83,6 +87,9 @@ func cmdServe(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 		sc := bufio.NewScanner(stdin)
 		for sc.Scan() {
 			fmt.Fprintf(stdout, "New link (works once, for 2 minutes):\n  %s\n", srv.NewLink())
+		}
+		if serveHooks.stopOnStdinEOF {
+			stop()
 		}
 	}()
 

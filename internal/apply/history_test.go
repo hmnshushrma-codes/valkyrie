@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/valkyrie-sorter/valkyrie/internal/muninn"
-	"github.com/valkyrie-sorter/valkyrie/internal/plan"
-	"github.com/valkyrie-sorter/valkyrie/internal/rules"
-	"github.com/valkyrie-sorter/valkyrie/internal/scan"
+	"github.com/hmnshushrma-codes/valkyrie/internal/muninn"
+	"github.com/hmnshushrma-codes/valkyrie/internal/plan"
+	"github.com/hmnshushrma-codes/valkyrie/internal/rules"
+	"github.com/hmnshushrma-codes/valkyrie/internal/scan"
 )
 
 // withMuninn opens a Muninn database in a temporary VALKYRIE_HOME.

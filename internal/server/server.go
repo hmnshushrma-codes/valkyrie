@@ -19,8 +19,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/valkyrie-sorter/valkyrie/internal/muninn"
-	"github.com/valkyrie-sorter/valkyrie/internal/webui"
+	"github.com/hmnshushrma-codes/valkyrie/internal/muninn"
+	"github.com/hmnshushrma-codes/valkyrie/internal/webui"
 )
 
 // Config sets up a server.
@@ -177,6 +177,7 @@ func (s *Server) Routes() []route {
 		{"POST", "/session", s.handleSession},
 		{"GET", "/health", s.handleHealth},
 		{"GET", "/drives", s.handleDrives},
+		{"GET", "/file-types", s.handleFileTypes},
 		{"GET", "/folders", s.handleFolders},
 		{"GET", "/rules", s.handleGetRules},
 		{"PUT", "/rules", s.handlePutRules},

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/valkyrie-sorter/valkyrie/internal/plan"
+	"github.com/hmnshushrma-codes/valkyrie/internal/plan"
 )
 
 func setup(t *testing.T) (src, dst, base string) {

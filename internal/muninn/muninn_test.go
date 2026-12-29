@@ -5,12 +5,13 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/valkyrie-sorter/valkyrie/internal/rules"
+	"github.com/hmnshushrma-codes/valkyrie/internal/rules"
 )
 
 // home returns a database path inside a temporary VALKYRIE_HOME.
@@ -171,16 +172,16 @@ func TestUpgradeBacksUpAndIsAtomic(t *testing.T) {
 	db.Close()
 	v1, _ := os.ReadFile(p)
 
-	// A broken step 2 must leave version 1 intact.
-	bad := append(append([]migration(nil), migrations...), migration{2, "ALTER TABLE user_rules ADD COLUMN x TEXT; THIS IS NOT SQL"})
-	if _, err := open(p, bad); err == nil || !strings.Contains(err.Error(), "schema 2") {
+	// A broken next step must leave the current version intact.
+	bad := append(append([]migration(nil), migrations...), migration{SchemaVersion + 1, "ALTER TABLE user_rules ADD COLUMN x TEXT; THIS IS NOT SQL"})
+	if _, err := open(p, bad); err == nil || !strings.Contains(err.Error(), fmt.Sprintf("schema %d", SchemaVersion+1)) {
 		t.Fatalf("got %v", err)
 	}
-	if b, _ := os.ReadFile(p + ".v1.bak"); !bytes.Equal(b, v1) {
+	if b, _ := os.ReadFile(p + fmt.Sprintf(".v%d.bak", SchemaVersion)); !bytes.Equal(b, v1) {
 		t.Fatal("backup missing or different")
 	}
 	db = mustOpen(t, p)
-	if v, _ := db.Version(); v != 1 {
+	if v, _ := db.Version(); v != SchemaVersion {
 		t.Fatalf("version after failed upgrade: %d", v)
 	}
 	var cols int
@@ -190,13 +191,13 @@ func TestUpgradeBacksUpAndIsAtomic(t *testing.T) {
 	}
 	db.Close()
 
-	good := append(append([]migration(nil), migrations...), migration{2, "ALTER TABLE user_rules ADD COLUMN x TEXT"})
+	good := append(append([]migration(nil), migrations...), migration{SchemaVersion + 1, "ALTER TABLE user_rules ADD COLUMN x TEXT"})
 	db2, err := open(p, good)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db2.Close()
-	if v, _ := db2.Version(); v != 2 {
+	if v, _ := db2.Version(); v != SchemaVersion+1 {
 		t.Fatalf("version %d", v)
 	}
 	if rs, _ := db2.Rules(); len(rs) != 1 {
@@ -289,14 +290,14 @@ func mustTypes(t *testing.T, db *DB) []FileType {
 
 func TestNoteSeen(t *testing.T) {
 	db := mustOpen(t, home(t))
-	if err := db.NoteSeen(map[string]string{"zip": "Others", "jpg": "Photos"}); err != nil {
+	if err := db.NoteSeen(map[string]string{"xyz": "Others", "jpg": "Images"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, ft := range mustTypes(t, db) {
 		switch ft.Ext {
-		case "zip":
+		case "xyz":
 			if ft.Origin != "seen" || ft.LastSeen == "" {
-				t.Errorf("zip %+v", ft)
+				t.Errorf("xyz %+v", ft)
 			}
 		case "jpg":
 			if ft.Origin != "builtin" || ft.LastSeen == "" {
@@ -361,5 +362,47 @@ func TestDSNEscapes(t *testing.T) {
 	db.Close()
 	if _, err := os.Stat(p); err != nil {
 		t.Fatal("database not at the expected path:", err)
+	}
+}
+
+// A schema-1 database learns the new built-in types on upgrade, and a type
+// the user set with a rule keeps the user's category.
+func TestUpgradeRefreshesBuiltinTypes(t *testing.T) {
+	p := home(t)
+	v1, err := open(p, migrations[:1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	// As an old build left it: zip seen as Others, epub set by the user.
+	for _, q := range []string{
+		"DELETE FROM file_types WHERE ext IN ('zip', 'epub', 'psd')",
+		"INSERT INTO file_types (ext, category, origin, last_seen) VALUES ('zip', 'Others', 'seen', '2026-01-01T00:00:00Z')",
+		"INSERT INTO file_types (ext, category, origin) VALUES ('epub', 'Books', 'rule')",
+	} {
+		if _, err := v1.db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	v1.Close()
+
+	db := mustOpen(t, p)
+	if v, _ := db.Version(); v != SchemaVersion {
+		t.Fatalf("version %d", v)
+	}
+	got := map[string]FileType{}
+	for _, ft := range mustTypes(t, db) {
+		got[ft.Ext] = ft
+	}
+	if ft := got["zip"]; ft.Category != rules.Archives || ft.Origin != "builtin" || ft.LastSeen == "" {
+		t.Errorf("zip %+v", ft)
+	}
+	if ft := got["epub"]; ft.Category != "Books" || ft.Origin != "rule" {
+		t.Errorf("user's epub rule changed: %+v", ft)
+	}
+	if ft := got["psd"]; ft.Category != rules.Design {
+		t.Errorf("psd %+v", ft)
+	}
+	if len(got) < len(rules.BuiltinExtensions()) {
+		t.Errorf("%d types, want at least %d", len(got), len(rules.BuiltinExtensions()))
 	}
 }

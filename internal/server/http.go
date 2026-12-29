@@ -11,7 +11,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/valkyrie-sorter/valkyrie/internal/webui"
+	"github.com/hmnshushrma-codes/valkyrie/internal/webui"
 )
 
 // apiError is the one error shape the API returns.

@@ -6,7 +6,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/valkyrie-sorter/valkyrie/internal/server"
+	"github.com/hmnshushrma-codes/valkyrie/internal/server"
 )
 
 // e2e builds read two test-only settings. Normal builds ignore them.
@@ -18,4 +18,5 @@ func init() {
 		}
 	}
 	serveHooks.openBrowser = func(string) error { return nil }
+	serveHooks.stopOnStdinEOF = true
 }

@@ -51,3 +51,13 @@ api/bruno/environments/*
 
 # Screenshots written by the e2e tests
 web/screenshots/
+
+# Release archives and local FAT/exFAT images (make release, make volumes-macos)
+/dist-release/
+/dist-release-2/
+/.volumes/
+/.volumes.env
+
+# Raw voice takes (tools/voice/make_voice.py record)
+/tools/voice/raw/
+/.venv-voice/

@@ -79,10 +79,14 @@ func TestParseRejects(t *testing.T) {
 func TestCategoryForExt(t *testing.T) {
 	want := map[string]string{
 		"MP4": Videos, "mov": Videos, "mkv": Videos,
-		"JPG": Photos, "jpeg": Photos, "png": Photos, "heic": Photos, "dng": Photos,
-		"pdf": Documents, "docx": Documents, "xlsx": Documents, "txt": Documents, "md": Documents,
-		"mp3": Audio, "wav": Audio, "m4a": Audio,
-		"lrf": Others, "srt": Others, "": Others, "zip": Others,
+		"JPG": Images, "jpeg": Images, "png": Images, "heic": Images, "GIF": Images, "svg": Images,
+		"dng": RawPhotos, "CR3": RawPhotos, "nef": RawPhotos, "arw": RawPhotos,
+		"pdf": Documents, "docx": Documents, "txt": Documents, "md": Documents,
+		"xlsx": Spreadsheets, "csv": Spreadsheets, "pptx": Presentations, "key": Presentations,
+		"mp3": Audio, "wav": Audio, "m4a": Audio, "flac": Audio,
+		"zip": Archives, "7z": Archives, "epub": Ebooks, "dmg": Installers, "exe": Installers,
+		"go": Code, "py": Code, "psd": Design, "woff2": Fonts, "stl": Models3D,
+		"lrf": Others, "srt": Others, "": Others, "ts": Others, "unknownext": Others,
 	}
 	for ext, c := range want {
 		if got := CategoryForExt(ext); got != c {
@@ -112,5 +116,40 @@ func TestLoadFileTooLarge(t *testing.T) {
 func TestExampleFileIsValid(t *testing.T) {
 	if _, err := LoadFile(filepath.Join("..", "..", "valkyrie.example.yaml")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCategoriesAreValidFolderNames(t *testing.T) {
+	for _, c := range Categories {
+		if err := ValidCategory(c); err != nil {
+			t.Error(err)
+		}
+	}
+	seen := map[string]bool{}
+	for _, e := range BuiltinExtensions() {
+		if e != strings.ToLower(e) || strings.ContainsAny(e, ". ") {
+			t.Errorf("extension %q should be lower case, without a dot", e)
+		}
+		seen[CategoryForExt(e)] = true
+	}
+	for _, c := range Categories {
+		if c != Others && !seen[c] {
+			t.Errorf("category %s has no extensions", c)
+		}
+	}
+}
+
+func TestCategoryForMIME(t *testing.T) {
+	for mime, want := range map[string]string{
+		"image/png": Images, "image/vnd.adobe.photoshop": Design, "video/mp4": Videos, "audio/mpeg": Audio,
+		"application/pdf": Documents, "application/zip": Archives, "application/x-7z-compressed": Archives,
+		"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": Spreadsheets,
+		"application/epub+zip": Ebooks, "font/woff2": Fonts, "model/gltf-binary": Models3D,
+		"application/x-iso9660-image": Installers, "TEXT/PLAIN; charset=utf-8": "", "text/plain": "",
+		"application/octet-stream": "", "application/x-elf": "",
+	} {
+		if got := CategoryForMIME(mime); got != want {
+			t.Errorf("%s: got %q want %q", mime, got, want)
+		}
 	}
 }

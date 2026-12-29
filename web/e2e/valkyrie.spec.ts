@@ -1,7 +1,12 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { content, guard, Sandbox, screen, Server } from "./harness";
+
+/** A relative path as the UI shows it on this OS. */
+const rel = (p: string) => p.split("/").join(sep);
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const named = (prefix: string, p: string) => new RegExp(esc(prefix + rel(p)));
 
 function walk(dir: string): string[] {
   if (!existsSync(dir)) return [];
@@ -44,11 +49,11 @@ test("scan, review, apply and undo through every screen", async ({ page, context
     await screen(page, info, "02-folders");
     await page.getByRole("button", { name: "Browse…" }).first().click();
     const dialog = page.getByRole("dialog", { name: "Copy from" });
-    await dialog.getByRole("button", { name: /Camera/ }).click();
-    await expect(dialog.getByRole("button", { name: /DCIM/ })).toBeVisible();
+    await dialog.getByRole("button", { name: /^Camera / }).click();
+    await expect(dialog.getByRole("button", { name: "DCIM", exact: true })).toBeVisible();
     await screen(page, info, "03-folder-picker");
-    await dialog.getByRole("button", { name: /DCIM/ }).click();
-    await expect(dialog.getByRole("button", { name: /old/ })).toBeVisible();
+    await dialog.getByRole("button", { name: "DCIM", exact: true }).click();
+    await expect(dialog.getByRole("button", { name: "old", exact: true })).toBeVisible();
     await expect(dialog.getByText("notes.txt")).toHaveCount(0); // never lists files
     await dialog.getByRole("button", { name: "Use this folder" }).click();
     await expect(page.getByLabel("Copy from")).toHaveValue(box.src);
@@ -201,8 +206,8 @@ test("a killed server: the run resumes from Memory, nothing copied twice", async
 
 test("learn a rule from a correction, rescan, then forget it", async ({ page, context }, info) => {
   const box = new Sandbox();
-  box.file("shots/a.cr3", "raw a");
-  box.file("shots/b.cr3", "raw b");
+  box.file("shots/a.fff", "raw a");
+  box.file("shots/b.fff", "raw b");
   box.file("notes.txt", "n");
   const server = await new Server(box).start();
   const g = await guard(context, page);
@@ -212,9 +217,9 @@ test("learn a rule from a correction, rescan, then forget it", async ({ page, co
     await chooseFolders(page, box);
     await page.getByRole("button", { name: "Save rules and scan" }).click();
     await expect(page.getByRole("heading", { name: "Check the plan" })).toBeVisible();
-    // Exclude b.cr3 so we can see the exclusion survive the rescan.
-    await page.getByRole("checkbox", { name: /Copy shots\/b.cr3/ }).uncheck();
-    await page.getByRole("button", { name: /Change category of shots\/a.cr3/ }).click();
+    // Exclude b.fff so we can see the exclusion survive the rescan.
+    await page.getByRole("checkbox", { name: named("Copy ", "shots/b.fff") }).uncheck();
+    await page.getByRole("button", { name: named("Change category of ", "shots/a.fff") }).click();
     const d = page.getByRole("dialog");
     await d.getByLabel("New category").fill("Raw");
     await d.getByRole("button", { name: "Suggest a rule" }).click();
@@ -227,12 +232,12 @@ test("learn a rule from a correction, rescan, then forget it", async ({ page, co
     await screen(page, info, "17-review-outdated");
     await page.getByRole("button", { name: "Rescan" }).click();
     await expect(page.getByText(/1 exclusion kept/)).toBeVisible();
-    await expect(page.locator("tr", { hasText: "shots/a.cr3" })).toContainText("Raw");
-    await expect(page.getByRole("checkbox", { name: /Copy shots\/b.cr3/ })).not.toBeChecked();
+    await expect(page.locator("tr", { hasText: rel("shots/a.fff") })).toContainText("Raw");
+    await expect(page.getByRole("checkbox", { name: named("Copy ", "shots/b.fff") })).not.toBeChecked();
 
     await page.getByRole("button", { name: "Memory" }).click();
     await expect(page.locator("tr[data-rule]")).toHaveCount(1);
-    await page.getByRole("button", { name: "Forget rule for cr3" }).click();
+    await page.getByRole("button", { name: "Forget rule for fff" }).click();
     await screen(page, info, "18-forget-confirm");
     await page.getByRole("dialog").getByRole("button", { name: "Forget" }).click();
     await expect(page.getByText("No learned rules yet")).toBeVisible();
@@ -270,21 +275,21 @@ test("review stays responsive with 50,000 rows", async ({ page, context }, info)
     await time("next page", () => page.getByRole("button", { name: "Next", exact: true }).click(), () => expect(page.getByText("101–200 of 50,000")).toBeVisible());
     await time(
       "search",
-      () => page.getByRole("searchbox").fill("d42/f999.txt"),
+      () => page.getByRole("searchbox").fill(rel("d42/f999.txt")),
       () => expect(page.locator("tbody tr")).toHaveCount(1),
     );
     await page.getByRole("searchbox").fill("");
     await time("filter", () => page.getByRole("button", { name: "Skipped" }).click(), () => expect(page.getByText("No files match")).toBeVisible());
     await page.getByRole("button", { name: "All" }).click();
     const first = page.locator("tbody tr").first();
-    await expect(first).toContainText("d0/f0.txt"); // the empty search applies at once
+    await expect(first).toContainText(rel("d0/f0.txt")); // the empty search applies at once
     await time(
       "exclude a row",
       () => first.getByRole("checkbox").uncheck(),
       () => expect(page.getByTestId("plan-summary")).toContainText("49,999 files to copy"),
     );
     await expect(page.locator("tr.excluded")).toHaveCount(1);
-    await expect(page.locator("tr.excluded")).toContainText("d0/f0.txt");
+    await expect(page.locator("tr.excluded")).toContainText(rel("d0/f0.txt"));
     await screen(page, info, "19-review-50k");
     g.check();
   } finally {
@@ -311,6 +316,68 @@ test("a tab without a session shows how to get a new link", async ({ page, conte
     await p2.goto(await server.newLink());
     await expect(p2.getByRole("button", { name: "Start" })).toBeVisible();
     await other.close();
+    g.check();
+  } finally {
+    await server.stop();
+    box.cleanup();
+  }
+});
+
+test("profile: choose the guide's voice character", async ({ page, context }, info) => {
+  const box = new Sandbox();
+  const server = await new Server(box).start();
+  const g = await guard(context, page);
+  try {
+    await startApp(page, server);
+    await page.getByRole("button", { name: "Start" }).click();
+    await page.getByRole("button", { name: "Profile" }).click();
+    await expect(page.getByRole("heading", { name: "Profile" })).toBeVisible();
+    await expect(page.getByRole("radio", { name: "Tara" })).toBeChecked();
+    await screen(page, info, "21-profile");
+
+    // Choosing a voice fetches that character's clip from the server, as audio.
+    const clip = page.waitForResponse((r) => r.url().endsWith("/voice/leo/welcome.m4a"));
+    await page.getByRole("radio", { name: "Leo" }).check();
+    const res = await clip;
+    expect([200, 206]).toContain(res.status()); // browsers fetch audio in byte ranges
+    expect(res.headers()["content-type"]).toBe("audio/mp4");
+    expect(await page.evaluate(() => localStorage.getItem("valkyrie.voice"))).toBe("leo");
+
+    // The choice sticks after a reload, and the guide uses it.
+    const again = page.waitForResponse((r) => r.url().endsWith("/voice/leo/welcome.m4a"));
+    await page.reload();
+    await again;
+    await expect(page.getByRole("radio", { name: "Leo" })).toBeChecked();
+
+    // Profile returns to where you were.
+    await page.getByRole("button", { name: "Profile" }).click();
+    await expect(page.getByRole("heading", { name: "Choose your folders" })).toBeVisible();
+    g.check();
+  } finally {
+    await server.stop();
+    box.cleanup();
+  }
+});
+
+test("help: a guide for any kind of files", async ({ page, context }, info) => {
+  const box = new Sandbox();
+  const server = await new Server(box).start();
+  const g = await guard(context, page);
+  try {
+    await startApp(page, server);
+    await page.getByRole("button", { name: "Start" }).click();
+    await page.getByRole("button", { name: "Help" }).click();
+    await expect(page.getByRole("heading", { name: "Help", level: 2 })).toBeVisible();
+    // The file types come from the real server.
+    await expect(page.locator(".type-list")).toContainText("Archives");
+    await expect(page.locator(".type-list")).toContainText(".epub");
+    await expect(page.locator(".type-list")).toContainText(".psd");
+    await expect(page.getByText(/DJI/)).toHaveCount(0);
+    await screen(page, info, "22-help");
+    await page.getByRole("navigation", { name: "On this page" }).getByRole("button", { name: "Privacy" }).click();
+    await expect(page.getByRole("heading", { name: "Privacy" })).toBeFocused();
+    await page.getByRole("button", { name: "Help" }).click();
+    await expect(page.getByRole("heading", { name: "Choose your folders" })).toBeVisible();
     g.check();
   } finally {
     await server.stop();

@@ -2,11 +2,12 @@
 
 # Where files go inside the destination. One of:
 #   "{category}"
+#   "{category}/{year}"
 #   "{category}/{year}/{month}"
 #   "{year}/{month}/{category}"
 pattern: "{category}/{year}/{month}"
 
-# DJI .lrf proxy files: with_video | proxies | leave
+# Low-resolution .lrf preview files that some cameras and drones make: with_video | proxies | leave
 lrf: with_video
 
 # Files with identical content (same SHA-256). v1 only supports skip.

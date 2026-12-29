@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func checkOwnerOnly(t *testing.T, path string) {
+func assertOwnerOnly(t *testing.T, path string) {
 	t.Helper()
 	info, err := os.Stat(path)
 	if err != nil {

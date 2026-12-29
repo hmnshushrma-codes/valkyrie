@@ -1,6 +1,9 @@
 import { useCallback, useState } from "react";
 
-export type Step = "folders" | "rules" | "review" | "apply" | "done" | "memory";
+export type Step = "folders" | "rules" | "review" | "apply" | "done" | "memory" | "profile" | "help";
+
+/** Pages outside the wizard, opened from the header. */
+export const sidePages: Step[] = ["memory", "profile", "help"];
 export const wizard: { step: Step; label: string }[] = [
   { step: "folders", label: "Folders" },
   { step: "rules", label: "Rules" },
@@ -12,7 +15,7 @@ export const wizard: { step: Step; label: string }[] = [
 /** Where the user is. Kept in sessionStorage so a reload returns to the same place. */
 export interface Flow {
   step: Step;
-  back?: Step; // where Memory returns to
+  back?: Step; // the wizard step Memory, Profile or Help returns to
   source?: string;
   dest?: string;
   planId?: string;

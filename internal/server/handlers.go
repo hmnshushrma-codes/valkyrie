@@ -15,14 +15,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/valkyrie-sorter/valkyrie/internal/apply"
-	"github.com/valkyrie-sorter/valkyrie/internal/drives"
-	"github.com/valkyrie-sorter/valkyrie/internal/health"
-	"github.com/valkyrie-sorter/valkyrie/internal/muninn"
-	"github.com/valkyrie-sorter/valkyrie/internal/pathsafe"
-	"github.com/valkyrie-sorter/valkyrie/internal/plan"
-	"github.com/valkyrie-sorter/valkyrie/internal/rules"
-	"github.com/valkyrie-sorter/valkyrie/internal/scan"
+	"github.com/hmnshushrma-codes/valkyrie/internal/apply"
+	"github.com/hmnshushrma-codes/valkyrie/internal/drives"
+	"github.com/hmnshushrma-codes/valkyrie/internal/health"
+	"github.com/hmnshushrma-codes/valkyrie/internal/muninn"
+	"github.com/hmnshushrma-codes/valkyrie/internal/pathsafe"
+	"github.com/hmnshushrma-codes/valkyrie/internal/plan"
+	"github.com/hmnshushrma-codes/valkyrie/internal/rules"
+	"github.com/hmnshushrma-codes/valkyrie/internal/scan"
 )
 
 // toAPIError maps internal errors to the API's error codes.
@@ -153,6 +153,33 @@ func (s *Server) handleFolders(w http.ResponseWriter, r *http.Request) {
 		parent = &d
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"path": p, "parent": parent, "entries": out})
+}
+
+// ---- file types
+
+type fileTypeGroup struct {
+	Category   string   `json:"category"`
+	Extensions []string `json:"extensions"`
+}
+
+// handleFileTypes lists the built-in categories and their extensions, for
+// the in-app help.
+func (s *Server) handleFileTypes(w http.ResponseWriter, r *http.Request) {
+	by := map[string][]string{}
+	for _, e := range rules.BuiltinExtensions() {
+		c := rules.CategoryForExt(e)
+		by[c] = append(by[c], e)
+	}
+	out := []fileTypeGroup{}
+	for _, c := range rules.Categories {
+		exts := by[c]
+		sort.Strings(exts)
+		if exts == nil {
+			exts = []string{}
+		}
+		out = append(out, fileTypeGroup{Category: c, Extensions: exts})
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // ---- rules

@@ -51,10 +51,7 @@ func volume(p string) (Volume, error) {
 	if err := windows.GetVolumeInformation(&root[0], nil, 0, nil, nil, nil, &name[0], uint32(len(name))); err != nil {
 		return v, nil
 	}
-	v.FSType = windows.UTF16ToString(name)
-	if v.FSType == "FAT32" || v.FSType == "FAT" {
-		v.FSType = "fat"
-	}
+	v.FSType = normalizeFSType(windows.UTF16ToString(name))
 	return v, nil
 }
 

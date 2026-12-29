@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/valkyrie-sorter/valkyrie/internal/pathsafe"
+	"github.com/hmnshushrma-codes/valkyrie/internal/pathsafe"
 )
 
 const maxVariants = 10000

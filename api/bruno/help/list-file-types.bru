@@ -1,0 +1,15 @@
+meta {
+  name: Built-in file types
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/file-types
+  body: none
+  auth: inherit
+}
+
+docs {
+  Every built-in category with the extensions that go into it, in the order the Help page shows them. Files with an unknown or missing extension are checked by content; anything still unknown goes to Others.
+}

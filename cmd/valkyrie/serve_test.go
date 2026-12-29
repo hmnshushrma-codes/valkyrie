@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/valkyrie-sorter/valkyrie/internal/server"
+	"github.com/hmnshushrma-codes/valkyrie/internal/server"
 )
 
 type syncBuf struct {

@@ -70,6 +70,19 @@ legend { font-weight: 600; padding: 0 0.3em; }
 .field-row { display: flex; gap: 0.5em; }
 .field-row input { flex: 1; }
 .choice { display: flex; align-items: center; gap: 0.5em; padding: 0.25em 0; }
+.templates { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 0.6em; }
+.templates legend, .templates > p { grid-column: 1 / -1; }
+.template {
+  display: flex; gap: 0.6em; align-items: flex-start; padding: 0.7em 0.8em; cursor: pointer;
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel);
+}
+.template:has(input:checked) { border-color: var(--primary); background: var(--primary-soft); }
+.template input { margin-top: 0.3em; }
+.template strong { display: block; }
+.template code { display: block; margin-top: 0.3em; color: var(--muted); }
+.advanced { margin: 1em 0; border: 1px solid var(--line); border-radius: var(--radius); padding: 0.6em 0.9em; background: var(--panel); }
+.advanced summary { cursor: pointer; font-weight: 600; }
+.advanced[open] summary { margin-bottom: 0.5em; }
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 1.5em; }
 .actions { display: flex; gap: 0.75em; justify-content: flex-end; margin-top: 1.5em; flex-wrap: wrap; }
 
@@ -128,6 +141,34 @@ main:focus { outline: none; }
   border-right-color: var(--primary-soft); border-left: 0;
 }
 .guide .mute { grid-column: 1 / -1; justify-self: end; font-size: 0.875rem; }
+
+/* Voice graph: bars that follow the guide's voice */
+.voice-graph {
+  grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; gap: 3px; height: 32px;
+}
+.voice-graph span {
+  width: 4px; height: 100%; border-radius: 2px; background: var(--primary); opacity: 0.35;
+  transform: scaleY(0.08); transform-origin: center; transition: transform 0.08s linear, opacity 0.2s ease;
+}
+.voice-graph:not(.is-idle) span { opacity: 0.9; }
+.voice-graph.is-synth span, .voice-graph.is-audio:not(.is-live) span { animation: voice-pulse 0.9s ease-in-out infinite; }
+@keyframes voice-pulse {
+  0%, 100% { transform: scaleY(0.15); }
+  50% { transform: scaleY(0.75); }
+}
+
+/* Profile */
+.voices { border: 0; padding: 0; margin: 0 0 1.5em; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0.75em; }
+.voices legend { font-weight: 600; margin-bottom: 0.5em; padding: 0; }
+.voice-card {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.5em;
+  border: 1px solid var(--line); border-radius: var(--radius); padding: 0.6em 0.75em; background: var(--panel);
+}
+.voice-card:has(input:checked) { border-color: var(--primary); background: var(--primary-soft); }
+.voice-card label { display: flex; align-items: center; gap: 0.5em; font-weight: 500; cursor: pointer; flex: 1; }
+.voice-card button { font-size: 0.875rem; }
+.voice-note { display: block; font-size: 0.8125rem; font-weight: 400; color: var(--muted); }
+.switch { display: flex; align-items: center; gap: 0.5em; }
 .face-skin { fill: #f3d9c4; }
 .face-helmet { fill: #8d97b5; }
 .face-wing { fill: #ffffff; stroke: #8d97b5; stroke-width: 2; }
@@ -203,3 +244,17 @@ progress { width: 100%; height: 14px; accent-color: var(--primary); }
     transition-duration: 0.001ms !important; scroll-behavior: auto !important;
   }
 }
+
+/* Help */
+.help { max-width: 46em; }
+.help-toc ul { list-style: none; padding: 0; margin: 0 0 1.5em; display: flex; flex-wrap: wrap; gap: 0.25em 1em; }
+button.link { background: none; border: 0; padding: 0; color: var(--primary); text-decoration: underline; cursor: pointer; font: inherit; }
+.help-section { margin-bottom: 1.75em; }
+.help-section h3 { scroll-margin-top: 1em; }
+.help-section li { margin-bottom: 0.35em; }
+.help pre { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.75em 1em; overflow-x: auto; }
+.type-list { display: grid; gap: 0.4em; margin: 0; }
+.type-list > div { display: grid; grid-template-columns: 9em 1fr; gap: 1em; padding: 0.4em 0; border-bottom: 1px solid var(--line); }
+.type-list dt { font-weight: 600; }
+.type-list dd { margin: 0; color: var(--muted); }
+.type-list dd.exts { font-family: ui-monospace, monospace; font-size: 0.875rem; word-spacing: 0.2em; }

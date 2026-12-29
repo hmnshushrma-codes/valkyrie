@@ -56,6 +56,17 @@ func TestVolume(t *testing.T) {
 	t.Logf("temp folder is on %s with %d bytes free", v.FSType, v.Free)
 }
 
+func TestNormalizeFSType(t *testing.T) {
+	for in, want := range map[string]string{"NTFS": "ntfs", "FAT32": "fat", "FAT": "fat", "exFAT": "exfat", "ReFS": "refs"} {
+		if got := normalizeFSType(in); got != want {
+			t.Errorf("%s: got %s, want %s", in, got, want)
+		}
+	}
+	if !(Volume{FSType: normalizeFSType("exFAT")}).HasNoPermissions() || !(Volume{FSType: "fat"}).HasNoPermissions() || (Volume{FSType: "ntfs"}).HasNoPermissions() {
+		t.Error("HasNoPermissions")
+	}
+}
+
 func TestIsFAT(t *testing.T) {
 	for _, n := range []string{"fat", "msdos", "vfat", "fat32"} {
 		if !(Volume{FSType: n}).IsFAT() {

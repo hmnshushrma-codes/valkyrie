@@ -17,11 +17,12 @@ import (
 // Supported destination patterns.
 const (
 	PatternCategory          = "{category}"
+	PatternCategoryYear      = "{category}/{year}"
 	PatternCategoryYearMonth = "{category}/{year}/{month}"
 	PatternYearMonthCategory = "{year}/{month}/{category}"
 )
 
-// LRF handling modes for DJI proxy files.
+// LRF handling modes for the low-resolution preview files some cameras and drones write.
 const (
 	LRFWithVideo = "with_video"
 	LRFProxies   = "proxies"
@@ -40,22 +41,57 @@ const (
 	VideoTimeLocal = "local"
 )
 
-// Built-in category names.
+// Built-in category names. Each is a folder name in the destination.
 const (
-	Videos    = "Videos"
-	Photos    = "Photos"
-	Documents = "Documents"
-	Audio     = "Audio"
-	Others    = "Others"
-	Proxies   = "Proxies"
+	Images        = "Images"
+	RawPhotos     = "Raw photos"
+	Videos        = "Videos"
+	Audio         = "Audio"
+	Documents     = "Documents"
+	Spreadsheets  = "Spreadsheets"
+	Presentations = "Presentations"
+	Ebooks        = "eBooks"
+	Archives      = "Archives"
+	Installers    = "Installers"
+	Code          = "Code"
+	Design        = "Design"
+	Fonts         = "Fonts"
+	Models3D      = "3D models"
+	Others        = "Others"
+	Proxies       = "Proxies"
 )
 
-var builtin = map[string]string{
-	"mp4": Videos, "mov": Videos, "mkv": Videos,
-	"jpg": Photos, "jpeg": Photos, "png": Photos, "heic": Photos, "dng": Photos,
-	"pdf": Documents, "docx": Documents, "xlsx": Documents, "txt": Documents, "md": Documents,
-	"mp3": Audio, "wav": Audio, "m4a": Audio,
-}
+// Categories lists the built-in categories in the order they are shown.
+var Categories = []string{Images, RawPhotos, Videos, Audio, Documents, Spreadsheets, Presentations,
+	Ebooks, Archives, Installers, Code, Design, Fonts, Models3D, Others}
+
+var builtin = func() map[string]string {
+	m := map[string]string{}
+	add := func(category, exts string) {
+		for _, e := range strings.Fields(exts) {
+			if _, dup := m[e]; dup {
+				panic("extension listed twice: " + e)
+			}
+			m[e] = category
+		}
+	}
+	add(Images, "jpg jpeg jpe jfif png gif webp heic heif avif bmp tif tiff svg ico jxl")
+	add(RawPhotos, "dng cr2 cr3 crw nef nrw arw srf sr2 raf orf rw2 pef srw x3f 3fr iiq erf mos rwl kdc dcr mrw")
+	add(Videos, "mp4 mov mkv m4v avi webm wmv flv mpg mpeg m2v mts m2ts 3gp 3g2 vob ogv insv")
+	add(Audio, "mp3 wav m4a flac aac ogg oga opus wma aiff aif mid midi amr caf")
+	add(Documents, "pdf doc docx odt rtf txt md markdown pages tex wpd")
+	add(Spreadsheets, "xls xlsx xlsm ods csv tsv numbers")
+	add(Presentations, "ppt pptx odp key")
+	add(Ebooks, "epub mobi azw azw3 fb2 djvu cbz cbr")
+	add(Archives, "zip rar 7z tar gz tgz bz2 tbz2 xz txz zst lz lzma cab")
+	add(Installers, "dmg iso pkg exe msi msix deb rpm appimage apk")
+	add(Code, "py js mjs jsx tsx go rs java kt kts c h cc cpp hpp cs rb php swift sh bash zsh ps1 bat cmd "+
+		"sql html htm css scss sass less json yaml yml toml xml ipynb lua r pl dart vue svelte")
+	add(Design, "psd psb ai indd sketch fig xd afdesign afphoto afpub kra xcf eps")
+	add(Fonts, "ttf otf woff woff2")
+	add(Models3D, "stl obj fbx blend 3mf gltf glb step stp dwg dxf usdz")
+	return m
+}()
 
 // Config is the content of a rules file.
 type Config struct {
@@ -160,10 +196,10 @@ func (c *Config) normalize() {
 func (c Config) Validate() error {
 	var errs []error
 	switch c.Pattern {
-	case PatternCategory, PatternCategoryYearMonth, PatternYearMonthCategory:
+	case PatternCategory, PatternCategoryYear, PatternCategoryYearMonth, PatternYearMonthCategory:
 	default:
-		errs = append(errs, fmt.Errorf("pattern %q is not supported; use %q, %q or %q",
-			c.Pattern, PatternCategory, PatternCategoryYearMonth, PatternYearMonthCategory))
+		errs = append(errs, fmt.Errorf("pattern %q is not supported; use %q, %q, %q or %q",
+			c.Pattern, PatternCategory, PatternCategoryYear, PatternCategoryYearMonth, PatternYearMonthCategory))
 	}
 	switch c.LRF {
 	case LRFWithVideo, LRFProxies, LRFLeave:
@@ -319,4 +355,81 @@ func (c Config) MatchUser(name string) int {
 		}
 	}
 	return -1
+}
+
+// CategoryForMIME maps a content type detected from a file's first bytes to
+// a built-in category, or "" if it says nothing useful (plain text, unknown
+// binaries). Used only for files whose extension is missing or unknown.
+func CategoryForMIME(mime string) string {
+	mime = strings.ToLower(strings.TrimSpace(strings.SplitN(mime, ";", 2)[0]))
+	if c, ok := mimeCategory[mime]; ok {
+		return c
+	}
+	switch {
+	case strings.HasPrefix(mime, "image/"):
+		return Images
+	case strings.HasPrefix(mime, "video/"):
+		return Videos
+	case strings.HasPrefix(mime, "audio/"):
+		return Audio
+	case strings.HasPrefix(mime, "font/"):
+		return Fonts
+	case strings.HasPrefix(mime, "model/"):
+		return Models3D
+	}
+	return ""
+}
+
+var mimeCategory = map[string]string{
+	"image/vnd.adobe.photoshop":               Design,
+	"image/x-canon-cr2":                       RawPhotos,
+	"image/x-canon-cr3":                       RawPhotos,
+	"image/x-nikon-nef":                       RawPhotos,
+	"image/x-sony-arw":                        RawPhotos,
+	"image/x-fuji-raf":                        RawPhotos,
+	"image/x-olympus-orf":                     RawPhotos,
+	"image/x-panasonic-rw2":                   RawPhotos,
+	"application/pdf":                         Documents,
+	"application/x-pdf":                       Documents,
+	"text/rtf":                                Documents,
+	"application/rtf":                         Documents,
+	"application/msword":                      Documents,
+	"application/vnd.oasis.opendocument.text": Documents,
+	"application/vnd.openxmlformats-officedocument.wordprocessingml.document": Documents,
+	"application/vnd.ms-excel":                                                  Spreadsheets,
+	"application/vnd.oasis.opendocument.spreadsheet":                            Spreadsheets,
+	"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":         Spreadsheets,
+	"application/vnd.ms-powerpoint":                                             Presentations,
+	"application/vnd.oasis.opendocument.presentation":                           Presentations,
+	"application/vnd.openxmlformats-officedocument.presentationml.presentation": Presentations,
+	"application/epub+zip":                                                      Ebooks,
+	"application/x-mobipocket-ebook":                                            Ebooks,
+	"image/vnd.djvu":                                                            Ebooks,
+	"application/zip":                                                           Archives,
+	"application/x-7z-compressed":                                               Archives,
+	"application/x-rar-compressed":                                              Archives,
+	"application/vnd.rar":                                                       Archives,
+	"application/gzip":                                                          Archives,
+	"application/x-gzip":                                                        Archives,
+	"application/x-xz":                                                          Archives,
+	"application/x-bzip2":                                                       Archives,
+	"application/x-tar":                                                         Archives,
+	"application/zstd":                                                          Archives,
+	"application/vnd.ms-cab-compressed":                                         Archives,
+	"application/x-iso9660-image":                                               Installers,
+	"application/x-apple-diskimage":                                             Installers,
+	"application/vnd.debian.binary-package":                                     Installers,
+	"application/x-rpm":                                                         Installers,
+	"application/x-msi":                                                         Installers,
+	"application/vnd.android.package-archive":                                   Installers,
+	"application/vnd.microsoft.portable-executable":                             Installers,
+	"application/x-ms-installer":                                                Installers,
+	"application/vnd.ms-fontobject":                                             Fonts,
+	"application/x-font-ttf":                                                    Fonts,
+	"model/gltf-binary":                                                         Models3D,
+	"application/sla":                                                           Models3D,
+	"application/vnd.ms-pki.stl":                                                Models3D,
+	"application/x-blender":                                                     Models3D,
+	"image/vnd.dwg":                                                             Models3D,
+	"image/vnd.dxf":                                                             Models3D,
 }
