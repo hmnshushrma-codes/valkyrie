@@ -8,6 +8,13 @@ import (
 	"testing"
 )
 
+// The author's own pages, the only other sites the page links to.
+var creatorLinks = map[string]bool{
+	"https://www.instagram.com/oye.nino/": true,
+	"https://www.youtube.com/@oye_nino":   true,
+	"https://oyenino.com/":                true,
+}
+
 // The project page makes the same promises as the app: nothing loaded from
 // other sites, no scripts, no trackers, and every local link works.
 func TestSitePage(t *testing.T) {
@@ -45,7 +52,7 @@ func TestSitePage(t *testing.T) {
 			if attr == "src" {
 				t.Errorf("remote resource %s", link)
 			}
-			if !strings.HasPrefix(link, "https://github.com/hmnshushrma-codes/valkyrie") {
+			if !strings.HasPrefix(link, "https://github.com/hmnshushrma-codes/valkyrie") && !creatorLinks[link] {
 				t.Errorf("unexpected external link %s", link)
 			}
 		case link == "./":

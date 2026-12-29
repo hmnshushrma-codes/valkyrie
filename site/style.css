@@ -61,3 +61,4 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .note { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--focus); border-radius: var(--radius); padding: 0.9rem 1.1rem; max-width: 46rem; }
 footer { padding: 2.5rem 0 3.5rem; color: var(--muted); border-top: 1px solid var(--line); font-size: 0.95rem; }
 footer ul { list-style: none; padding: 0; display: flex; gap: 1.25rem; flex-wrap: wrap; margin: 0 0 0.75rem; }
+.creator { font-weight: 500; }
