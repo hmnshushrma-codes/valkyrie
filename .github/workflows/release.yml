@@ -1,7 +1,9 @@
 name: Release build
 
-# Builds release archives as workflow artifacts. It publishes nothing: no
-# GitHub release, no tags, no uploads anywhere else.
+# Builds release archives twice and checks they are identical, smoke-tests
+# them on Linux, macOS and Windows, and, only for a pushed v* tag, publishes
+# them as a GitHub Release. A manual run builds and tests but publishes
+# nothing. Only the publish job can write, and only to this repo's releases.
 on:
   workflow_dispatch:
     inputs:
@@ -101,3 +103,50 @@ jobs:
       - name: --version and one serve
         shell: bash
         run: go run ./tools/release smoke -version "$VERSION" -bin "$RUNNER_TEMP/rel/valkyrie_${VERSION}_${{ matrix.target }}/${{ matrix.exe }}"
+
+  publish:
+    name: Publish GitHub Release
+    needs: [build, smoke]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: valkyrie-${{ github.ref_name }}
+          path: ${{ runner.temp }}/rel
+      - name: Write release notes
+        shell: bash
+        run: |
+          {
+            echo "Valkyrie $VERSION. Download the file for your system below, unpack it and run \`valkyrie serve\`."
+            echo
+            echo "| System | File |"
+            echo "|---|---|"
+            echo "| macOS (Apple silicon) | \`valkyrie_${VERSION}_darwin_arm64.tar.gz\` |"
+            echo "| macOS (Intel) | \`valkyrie_${VERSION}_darwin_amd64.tar.gz\` |"
+            echo "| Windows | \`valkyrie_${VERSION}_windows_amd64.zip\` (ARM: \`windows_arm64\`) |"
+            echo "| Linux | \`valkyrie_${VERSION}_linux_amd64.tar.gz\` (ARM: \`linux_arm64\`) |"
+            echo
+            echo "These builds are not code-signed yet. On macOS, right-click and choose Open the first time"
+            echo "(or run \`xattr -d com.apple.quarantine valkyrie\`). On Windows, choose More info, then Run anyway."
+            echo
+            echo "Check your download against SHA256SUMS. The builds are reproducible: this workflow built"
+            echo "everything twice from clean caches and both builds matched."
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/rel/SHA256SUMS"
+            echo '```'
+          } > "$RUNNER_TEMP/notes.md"
+      - name: Create the release (fails if it already exists)
+        shell: bash
+        working-directory: ${{ runner.temp }}/rel
+        run: |
+          gh release create "$VERSION" --verify-tag --title "Valkyrie $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" ./*.tar.gz ./*.zip SHA256SUMS
