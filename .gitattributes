@@ -1,0 +1,9 @@
+# Keep LF line endings everywhere, including Windows checkouts, so gofmt and
+# the reproducible release builds see the same bytes on every system.
+* text=auto eol=lf
+*.png binary
+*.m4a binary
+*.woff2 binary
+*.ico binary
+*.zip binary
+*.gz binary

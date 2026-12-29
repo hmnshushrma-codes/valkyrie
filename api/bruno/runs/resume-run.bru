@@ -1,0 +1,15 @@
+meta {
+  name: Resume run
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/runs/{{runId}}/resume
+  body: none
+  auth: inherit
+}
+
+docs {
+  Finishes an interrupted run. Files already copied are not copied again.
+}

@@ -1,0 +1,15 @@
+meta {
+  name: List runs
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/runs
+  body: none
+  auth: inherit
+}
+
+docs {
+  Newest first. Interrupted runs whose manifest the server stored are resumable.
+}

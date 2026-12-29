@@ -1,0 +1,21 @@
+meta {
+  name: Undo run
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/runs/{{runId}}/undo
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "confirm": { "files": 0 }
+  }
+}
+
+docs {
+  Removes only files the run copied that are unchanged. confirm.files must equal the run's copied count.
+}

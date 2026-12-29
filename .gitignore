@@ -4,6 +4,8 @@ valkyrie-manifest-*.csv
 *.journal.jsonl
 journal-*.jsonl
 runs/
+# ...but the API collection has a folder of that name.
+!api/bruno/runs/
 *.db
 *.db-wal
 *.db-shm

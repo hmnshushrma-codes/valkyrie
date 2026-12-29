@@ -37,3 +37,19 @@ func TestNoHomePathInRepo(t *testing.T) {
 		}
 	}
 }
+
+// Nothing inside a source folder may be git-ignored, except the built UI.
+// A too-broad ignore rule once kept part of the API collection out of git,
+// so CI saw files the developer's machine had.
+func TestNoIgnoredSources(t *testing.T) {
+	out, err := exec.Command("git", "ls-files", "--others", "--ignored", "--exclude-standard",
+		"--", "api", "cmd", "internal", "tools", "site", "web/src", "web/e2e", "web/public").Output()
+	if err != nil {
+		t.Skip("not a git checkout")
+	}
+	for _, f := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if f != "" && !strings.HasPrefix(f, "internal/webui/dist/") {
+			t.Errorf("ignored by .gitignore but inside the sources: %s", f)
+		}
+	}
+}
