@@ -155,6 +155,57 @@ func (s *Server) handleFolders(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"path": p, "parent": parent, "entries": out})
 }
 
+// ---- apply progress
+
+// applyTracker turns apply's per-file reports into the job's progress: files
+// done, bytes copied including the file in hand, speed and time left.
+type applyTracker struct {
+	mu        sync.Mutex
+	sizes     map[int]int64 // manifest row -> size, for rows to copy
+	files     int
+	total     int64
+	done      int
+	doneBytes int64
+	lastRow   int
+	meter     speedMeter
+}
+
+func newApplyTracker(sizes map[int]int64) *applyTracker {
+	t := &applyTracker{sizes: sizes, files: len(sizes)}
+	for _, n := range sizes {
+		t.total += n
+	}
+	return t
+}
+
+func (t *applyTracker) update(now time.Time, pr apply.Progress) progress {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if pr.Row != t.lastRow {
+		if t.lastRow != 0 {
+			t.done++
+			t.doneBytes += t.sizes[t.lastRow]
+		}
+		t.lastRow = pr.Row
+	}
+	b := t.doneBytes
+	switch pr.Phase {
+	case apply.PhaseCopy:
+		b += pr.Bytes
+	case apply.PhaseVerify:
+		b += pr.Size
+	}
+	bps := t.meter.add(now, b)
+	var eta int64
+	if bps > 0 && t.total > b {
+		eta = (t.total - b + bps - 1) / bps
+	}
+	return progress{
+		Done: t.done, Total: t.files, BytesDone: b, BytesTotal: t.total, Current: pr.Path,
+		Phase: pr.Phase, FileBytes: pr.Bytes, FileSize: pr.Size, BytesPerSec: bps, ETASeconds: eta,
+	}
+}
+
 // ---- file types
 
 type fileTypeGroup struct {
@@ -643,36 +694,25 @@ func (s *Server) startApply(w http.ResponseWriter, p *storedPlan, data []byte) {
 		return
 	}
 	sizes := map[int]int64{}
-	var total int64
-	files := 0
 	if rows, err := plan.Read(strings.NewReader(string(data))); err == nil {
 		for i, e := range rows {
 			if e.Action == plan.ActionCopy {
 				sizes[i+1] = e.Size
-				total += e.Size
-				files++
 			}
 		}
 	}
 	j := newJob("apply")
 	j.view.PlanID = p.ID
-	var mu sync.Mutex
-	done, doneBytes, lastRow := 0, int64(0), 0
+	tracker := newApplyTracker(sizes)
 	err = s.runJob(j, func(ctx context.Context, j *job) (*jobResult, error) {
 		rep, err := apply.Apply(ctx, apply.Options{
 			ManifestData: data, Source: p.Source, Dest: p.Dest, RunsDir: s.runsDir(), History: mem,
 			Progress: func(pr apply.Progress) {
-				mu.Lock()
-				if lastRow != 0 {
-					done++
-					doneBytes += sizes[lastRow]
+				pg := tracker.update(time.Now(), pr)
+				j.update(false, func(v *jobView) { v.Progress = pg })
+				if pr.Phase != apply.PhaseStart {
+					return
 				}
-				lastRow = pr.Row
-				d, b := done, doneBytes
-				mu.Unlock()
-				j.update(false, func(v *jobView) {
-					v.Progress = progress{Done: d, Total: files, BytesDone: b, BytesTotal: total, Current: pr.Path}
-				})
 				if s.cfg.FileDelay > 0 {
 					select {
 					case <-time.After(s.cfg.FileDelay):
@@ -706,6 +746,7 @@ func (s *Server) startApply(w http.ResponseWriter, p *storedPlan, data []byte) {
 		}
 		j.update(true, func(v *jobView) {
 			v.Progress.Done, v.Progress.BytesDone, v.Progress.Current = v.Progress.Total, v.Progress.BytesTotal, ""
+			v.Progress.Phase, v.Progress.FileBytes, v.Progress.FileSize, v.Progress.ETASeconds = "", 0, 0, 0
 		})
 		return &jobResult{Copied: rep.Copied, AlreadyDone: rep.AlreadyDone, Failed: rep.Failed, Skipped: rep.Skipped, Warnings: rep.Warnings}, nil
 	})

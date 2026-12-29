@@ -905,3 +905,57 @@ func TestOnlyOneApplyOrUndo(t *testing.T) {
 		t.Fatalf("undo after apply finished: %v", err)
 	}
 }
+
+// Each file reports start, then its copy and its check climbing to its size,
+// in that order, so the app can show a bar for the file being copied.
+func TestProgressPerFile(t *testing.T) {
+	e := newEnv(t)
+	var got []Progress
+	o := e.opts(nil)
+	o.Progress = func(p Progress) { got = append(got, p) }
+	if _, err := Apply(context.Background(), o); err != nil {
+		t.Fatal(err)
+	}
+	rows := map[int]plan.Entry{}
+	for _, n := range e.copyRows() {
+		rows[n] = e.planned[n-1]
+	}
+	seen := map[int]bool{}
+	for i, p := range got {
+		want, ok := rows[p.Row]
+		if !ok || p.Path != want.Source || p.Size != want.Size || p.Total != len(e.planned) {
+			t.Fatalf("%d: %+v", i, p)
+		}
+		var prev *Progress
+		if i > 0 {
+			prev = &got[i-1]
+		}
+		switch p.Phase {
+		case PhaseStart:
+			if p.Bytes != 0 || seen[p.Row] {
+				t.Fatalf("%d: %+v", i, p)
+			}
+			seen[p.Row] = true
+			if prev != nil && (prev.Phase != PhaseVerify || prev.Bytes != prev.Size) && prev.Size > 0 {
+				t.Errorf("row %d started before row %d finished checking: %+v", p.Row, prev.Row, prev)
+			}
+		case PhaseCopy:
+			if prev == nil || prev.Row != p.Row || prev.Phase == PhaseVerify || p.Bytes <= prev.Bytes || p.Bytes > p.Size {
+				t.Fatalf("%d: %+v after %+v", i, p, prev)
+			}
+		case PhaseVerify:
+			if prev == nil || prev.Row != p.Row || (prev.Phase == PhaseCopy && prev.Bytes != p.Size) ||
+				(prev.Phase == PhaseVerify && p.Bytes <= prev.Bytes) || p.Bytes > p.Size {
+				t.Fatalf("%d: %+v after %+v", i, p, prev)
+			}
+		default:
+			t.Fatalf("phase %q", p.Phase)
+		}
+	}
+	if len(seen) != len(rows) {
+		t.Errorf("started %d files, want %d", len(seen), len(rows))
+	}
+	if last := got[len(got)-1]; last.Phase != PhaseVerify || last.Bytes != last.Size {
+		t.Errorf("last %+v", last)
+	}
+}

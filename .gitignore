@@ -61,3 +61,6 @@ web/screenshots/
 # Raw voice takes (tools/voice/make_voice.py record)
 /tools/voice/raw/
 /.venv-voice/
+
+# Design briefs and plans: kept local, never published
+/.private/

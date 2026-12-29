@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Valkyrie: declutter your folders, safely</title>
+<meta name="description" content="Valkyrie is a free, open-source app that tidies messy folders by sorting files into place. It shows you the full plan first, never overwrites, and keeps a searchable history of where every file went. Runs only on your computer.">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./"><img src="logo.svg" alt="" width="30" height="30">Valkyrie</a>
+    <nav aria-label="Sections">
+      <ul>
+        <li><a href="#why">Why</a></li>
+        <li><a href="#how">How it works</a></li>
+        <li><a href="#promises">Promises</a></li>
+        <li><a href="#download">Download</a></li>
+        <li><a href="https://github.com/hmnshushrma-codes/valkyrie">Source code</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <div class="hero">
+    <div class="wrap">
+      <h1>Declutter your folders without the fear of losing anything.</h1>
+      <p class="lead">
+        Valkyrie sorts a messy folder, such as Downloads, a camera card or an old laptop backup, into tidy folders by type and date.
+        You see the whole plan before anything happens, and it remembers where every file went.
+      </p>
+      <div class="buttons">
+        <a class="button primary" href="#download">Download Valkyrie</a>
+        <a class="button secondary" href="#how">See how it works</a>
+      </div>
+      <figure class="shot">
+        <img src="img/review.png" width="1280" height="800"
+             alt="Valkyrie's Review step: a table of files, each with where it will go, its size and why. A duplicate invoice is marked skip.">
+        <figcaption>Every file, where it will go and why, before anything is copied. The duplicate invoice is skipped automatically.</figcaption>
+      </figure>
+    </div>
+  </div>
+
+  <section id="why" class="story" aria-labelledby="why-title">
+    <div class="wrap">
+      <h2 id="why-title">Why I built it</h2>
+      <p>
+        I'm a content creator. Every week brings new footage, photos, exports, thumbnails, audio, invoices and contracts, and they all land
+        in the same few places: Downloads, the desktop, a memory card. Clutter builds up faster than I can clear it.
+      </p>
+      <p>
+        Clutter isn't only untidy. It costs time. When a folder holds thousands of files with names like <code>IMG_2041</code> or
+        <code>export (3)</code>, finding the right one months later is hard, even with search tools like Spotlight. Search works when you
+        remember the name. Months later, you usually don't.
+      </p>
+      <blockquote>I wanted something that would clear the clutter for me, show me exactly what it was about to do, and never lose a file.</blockquote>
+      <p>
+        Most tidying tools move files straight away and hope for the best. Valkyrie works the other way round. It plans first, shows you
+        everything, copies only what you approve, checks every copy, and keeps a history of where each file went. So the question
+        "where did that file go?" always has an answer.
+      </p>
+    </div>
+  </section>
+
+  <section aria-labelledby="helps-title">
+    <div class="wrap">
+      <h2 id="helps-title">Who it helps</h2>
+      <ul class="cards">
+        <li><h3>Content creators</h3><p>Footage, photos, raw files, audio and project exports, sorted by type and date the moment they're off the card.</p></li>
+        <li><h3>Anyone with a full Downloads folder</h3><p>Installers, PDFs, zips and screenshots go into their own folders. Nothing is lost along the way.</p></li>
+        <li><h3>Paperwork</h3><p>Invoices, statements and contracts filed by year, using the date the document was created, not when you downloaded it.</p></li>
+        <li><h3>Old drives and backups</h3><p>Turn years of mixed files into a clear structure. Duplicates are copied once.</p></li>
+        <li><h3>Finding files later</h3><p>Every copied file is recorded: where it came from, where it went and when. <span class="soon">History search coming soon</span></p></li>
+        <li><h3>Keeping it tidy</h3><p>Watch a folder like Downloads and declutter it once a day, only with your consent. <span class="soon">Coming soon</span></p></li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="how" aria-labelledby="how-title">
+    <div class="wrap">
+      <h2 id="how-title">How it works</h2>
+      <div class="steps">
+        <div class="step">
+          <div><h3>1. Choose your folders</h3><p>Pick the messy folder and where the sorted copies should go. Valkyrie won't let them overlap.</p></div>
+          <figure><img src="img/folders.png" width="1280" height="800" loading="lazy" alt="The Folders step with a Downloads folder chosen as the source and a Sorted folder as the destination."></figure>
+        </div>
+        <div class="step">
+          <div><h3>2. Pick a layout</h3><p>By type, by type and year, by type and month, or by date first. Add your own rules, such as "Invoice* goes to Invoices".</p></div>
+          <figure><img src="img/rules.png" width="1280" height="800" loading="lazy" alt="The Rules step showing four folder layout templates with example paths."></figure>
+        </div>
+        <div class="step">
+          <div><h3>3. Review the plan</h3><p>See every file and where it will go. Untick anything, or change a file's category. Nothing happens yet.</p></div>
+          <figure><img src="img/review.png" width="1280" height="800" loading="lazy" alt="The Review step listing files with their destinations."></figure>
+        </div>
+        <div class="step">
+          <div><h3>4. Copy, checked</h3><p>Watch each file copy, then get checked against the original. See the speed and time left, and stop whenever you like.</p></div>
+          <figure><img src="img/copying.png" width="1280" height="800" loading="lazy" alt="Copying in progress: an overall progress bar with speed and time left, and a second bar for the file being copied."></figure>
+        </div>
+        <div class="step">
+          <div><h3>5. Done, and undoable</h3><p>See what was copied. Changed your mind? Undo removes the copies, but keeps any you've edited since.</p></div>
+          <figure><img src="img/done.png" width="1280" height="800" loading="lazy" alt="The Done step summarising the copied files, with an Undo option."></figure>
+        </div>
+      </div>
+      <p>It works with any kind of file: about 200 file types in 15 categories. Files with no extension are recognised by their content, and dates come from inside photos, videos and documents.</p>
+    </div>
+  </section>
+
+  <section id="promises" aria-labelledby="promises-title">
+    <div class="wrap">
+      <h2 id="promises-title">What Valkyrie promises</h2>
+      <ol class="promises">
+        <li>Looking never changes anything. Scanning is read-only.</li>
+        <li>It copies. Your originals are never changed, moved or deleted. (Watched folders will be able to move files, but only with your consent, and originals go to the Trash, never deleted.)</li>
+        <li>It never overwrites. If a name is taken, the copy becomes <code>name (2).ext</code>.</li>
+        <li>Every copy is checked against the original (SHA-256) before it gets its final name.</li>
+        <li>It refuses to sort a folder into itself, and it doesn't follow shortcuts while scanning.</li>
+        <li>It checks there's enough space first, and warns about files too big for FAT32 drives.</li>
+        <li>Apps, photo libraries and code projects are kept whole or skipped, never split up.</li>
+        <li>Every run is recorded, so an interrupted copy can resume and any run can be undone.</li>
+        <li>It never trusts a plan file blindly: every path is checked against the folders you chose.</li>
+        <li>It runs only on your computer. No account, no cloud, no tracking. The app is reachable only from your own browser, with a one-time code.</li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="download" aria-labelledby="download-title">
+    <div class="wrap">
+      <h2 id="download-title">Download</h2>
+      <p>Free and open source, for macOS, Windows and Linux (Intel/AMD and ARM).</p>
+      <div class="buttons">
+        <a class="button primary" href="https://github.com/hmnshushrma-codes/valkyrie/releases/latest">Get the latest release</a>
+        <a class="button secondary" href="https://github.com/hmnshushrma-codes/valkyrie#readme">Read the README</a>
+      </div>
+      <p>Unpack the download and run it. Valkyrie opens in your browser:</p>
+<pre tabindex="0" aria-label="Command to start Valkyrie"><code>valkyrie serve</code></pre>
+      <p class="note">
+        Releases are not code-signed yet. On macOS, right-click the app and choose Open the first time. On Windows, choose
+        "More info", then "Run anyway". To check your download, compare it with the <code>SHA256SUMS</code> file published with each
+        release. Release builds are reproducible: building the same version again gives the same files.
+      </p>
+      <p>Prefer a terminal? Everything works from the command line:</p>
+<pre tabindex="0" aria-label="Command-line example"><code>valkyrie scan  --source ~/Downloads --dest ~/Sorted --out plan.csv
+valkyrie apply --manifest plan.csv --source ~/Downloads --dest ~/Sorted
+valkyrie undo</code></pre>
+    </div>
+  </section>
+
+  <section aria-labelledby="privacy-title">
+    <div class="wrap">
+      <h2 id="privacy-title">Privacy</h2>
+      <p>
+        Valkyrie has no account, no analytics and no network features. It never sends your files or their names anywhere. This page
+        doesn't track you either: no cookies, no analytics, no third-party scripts or fonts.
+      </p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <ul>
+      <li><a href="https://github.com/hmnshushrma-codes/valkyrie">Source code</a></li>
+      <li><a href="https://github.com/hmnshushrma-codes/valkyrie/blob/main/SECURITY.md">Report a security issue</a></li>
+      <li><a href="https://github.com/hmnshushrma-codes/valkyrie/blob/main/CONTRIBUTING.md">Contribute</a></li>
+      <li><a href="https://github.com/hmnshushrma-codes/valkyrie/blob/main/LICENSE">Apache License 2.0</a></li>
+    </ul>
+    <p>Valkyrie is an independent open-source project. Spotlight is a trademark of Apple Inc.; Valkyrie is not affiliated with Apple.</p>
+  </div>
+</footer>
+</body>
+</html>

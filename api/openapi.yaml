@@ -644,6 +644,23 @@ components:
         bytes_done: { type: integer, format: int64 }
         bytes_total: { type: integer, format: int64 }
         current: { type: string }
+        phase:
+          type: string
+          enum: [start, copying, verifying]
+          description: Apply only. Where the current file is.
+        file_bytes:
+          type: integer
+          format: int64
+          description: Apply only. Bytes of the current file copied (copying) or checked (verifying).
+        file_size: { type: integer, format: int64, description: Apply only. Size of the current file. }
+        bytes_per_sec:
+          type: integer
+          format: int64
+          description: Apply only. Copy speed over the last few seconds; absent until it can be measured.
+        eta_seconds:
+          type: integer
+          format: int64
+          description: Apply only. Estimated seconds left; absent if unknown.
 
     Job:
       type: object

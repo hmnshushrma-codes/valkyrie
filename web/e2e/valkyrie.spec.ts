@@ -143,7 +143,12 @@ test("reloading during a copy reattaches without starting a second one", async (
     await page.getByRole("button", { name: "Copy 12 files" }).click();
     await page.getByRole("button", { name: "Yes, copy 12 files" }).click();
     await expect(page.getByRole("heading", { name: "Copying" })).toBeVisible();
-    await expect(page.getByRole("progressbar")).toBeVisible();
+    await expect(page.getByRole("progressbar", { name: "Copying and checking each file" })).toBeVisible();
+    // The file in hand has its own bar, named after it.
+    const file = page.getByTestId("file-progress");
+    await expect(file).toBeVisible();
+    await expect(file.getByRole("progressbar", { name: /^(Copying|Checking) \S+$/ })).toBeVisible();
+    await expect(file).toContainText(/ of /);
     await screen(page, info, "13-copying");
     const job = await server.api<{ id: string }>("GET", "/jobs/current");
     await page.reload();

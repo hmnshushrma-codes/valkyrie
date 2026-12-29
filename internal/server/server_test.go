@@ -19,6 +19,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/hmnshushrma-codes/valkyrie/internal/apply"
 	"github.com/hmnshushrma-codes/valkyrie/internal/rules"
 )
 
@@ -880,5 +881,65 @@ func TestFileTypes(t *testing.T) {
 	}
 	if total != len(rules.BuiltinExtensions()) {
 		t.Errorf("%d extensions, want %d", total, len(rules.BuiltinExtensions()))
+	}
+}
+
+func TestSpeedMeter(t *testing.T) {
+	var m speedMeter
+	t0 := time.Unix(1000, 0)
+	if got := m.add(t0, 0); got != 0 {
+		t.Fatalf("first sample %d", got)
+	}
+	if got := m.add(t0.Add(200*time.Millisecond), 10<<20); got != 0 {
+		t.Fatalf("too soon to measure: %d", got)
+	}
+	// 10 MB/s steady.
+	for i := 1; i <= 100; i++ {
+		got := m.add(t0.Add(time.Duration(i)*100*time.Millisecond), int64(i)*1<<20)
+		if i == 100 && (got < 10<<20-1 || got > 10<<20+1) {
+			t.Fatalf("steady speed %d", got)
+		}
+	}
+	if len(m.samples) > 60 {
+		t.Errorf("kept %d samples", len(m.samples))
+	}
+	// The drive slows to 1 MB/s: within one window the figure follows.
+	b := int64(100 << 20)
+	var got int64
+	for i := 1; i <= 60; i++ {
+		b += 1 << 20 / 10
+		got = m.add(t0.Add(10*time.Second+time.Duration(i)*100*time.Millisecond), b)
+	}
+	if got < 900_000 || got > 1_200_000 {
+		t.Errorf("after slowing: %d", got)
+	}
+	// A stall (checking a big file) reads as no speed, never negative.
+	if got := (&speedMeter{samples: []speedSample{{t0, 5}}}).add(t0.Add(time.Second), 5); got != 0 {
+		t.Errorf("stalled %d", got)
+	}
+}
+
+func TestApplyTracker(t *testing.T) {
+	tr := newApplyTracker(map[int]int64{2: 100, 5: 300})
+	t0 := time.Unix(1000, 0)
+	step := func(sec float64, row int, phase string, b, size int64) progress {
+		return tr.update(t0.Add(time.Duration(sec*float64(time.Second))), apply.Progress{Row: row, Total: 6, Path: "p", Phase: phase, Bytes: b, Size: size})
+	}
+	check := func(got progress, done int, bytes int64, phase string, fb int64) {
+		t.Helper()
+		if got.Done != done || got.BytesDone != bytes || got.Phase != phase || got.FileBytes != fb || got.Total != 2 || got.BytesTotal != 400 {
+			t.Fatalf("%+v", got)
+		}
+	}
+	check(step(0, 2, apply.PhaseStart, 0, 100), 0, 0, "start", 0)
+	check(step(0.5, 2, apply.PhaseCopy, 50, 100), 0, 50, "copying", 50)
+	check(step(1, 2, apply.PhaseVerify, 30, 100), 0, 100, "verifying", 30)
+	got := step(1, 5, apply.PhaseStart, 0, 300)
+	check(got, 1, 100, "start", 0)
+	got = step(2, 5, apply.PhaseCopy, 100, 300)
+	check(got, 1, 200, "copying", 100)
+	// 200 bytes in 2 s; 200 left.
+	if got.BytesPerSec != 100 || got.ETASeconds != 2 || got.FileSize != 300 {
+		t.Fatalf("speed %+v", got)
 	}
 }

@@ -8,6 +8,8 @@ deletes your originals.
 It runs entirely on your computer: no account, no cloud, no network access.
 It works on Linux, macOS and Windows, from the command line or in your browser.
 
+Project page: <https://hmnshushrma-codes.github.io/valkyrie/>
+
 ## What it promises
 
 1. **Scanning only reads.** Looking at your files never changes them.
@@ -168,4 +170,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) to build and test, and
 
 ## Licence
 
-[Apache License 2.0](LICENSE).
+[Apache License 2.0](LICENSE). The guide voice clips were generated with Orpheus TTS, built on
+Llama 3.2; see [NOTICE](NOTICE).

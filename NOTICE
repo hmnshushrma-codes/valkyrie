@@ -1,0 +1,16 @@
+Valkyrie
+Copyright 2026 the Valkyrie authors
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Guide voice clips (web/public/voice/)
+-------------------------------------
+The recorded guide lines were generated with Orpheus TTS
+(canopylabs/orpheus-3b-0.1-ft, Apache License 2.0), run through
+mlx-community/orpheus-3b-0.1-ft-8bit. Orpheus is built on Meta Llama 3.2.
+
+Built with Llama.
+Llama 3.2 is licensed under the Llama 3.2 Community License,
+Copyright (c) Meta Platforms, Inc. All Rights Reserved.
+
+The character voices are original. They are not imitations of any existing
+character or performer.

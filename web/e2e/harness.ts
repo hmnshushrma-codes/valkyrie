@@ -7,12 +7,17 @@ import { expect, type BrowserContext, type Page, type TestInfo } from "@playwrig
 
 /** Temporary folders for one test: VALKYRIE_HOME, drives root, source, destination. */
 export class Sandbox {
-  readonly root = mkdtempSync(join(tmpdir(), "valkyrie-e2e-"));
-  readonly home = join(this.root, "home");
-  readonly drives = join(this.root, "drives");
-  readonly src = join(this.drives, "Camera", "DCIM");
-  readonly dst = join(this.drives, "Backup", "Sorted");
-  constructor() {
+  readonly root: string;
+  readonly home: string;
+  readonly drives: string;
+  readonly src: string;
+  readonly dst: string;
+  constructor(opts: { root?: string; src?: string[]; dst?: string[] } = {}) {
+    this.root = opts.root ?? mkdtempSync(join(tmpdir(), "valkyrie-e2e-"));
+    this.home = join(this.root, "home");
+    this.drives = join(this.root, "drives");
+    this.src = join(this.drives, ...(opts.src ?? ["Camera", "DCIM"]));
+    this.dst = join(this.drives, ...(opts.dst ?? ["Backup", "Sorted"]));
     mkdirSync(this.src, { recursive: true });
     mkdirSync(this.dst, { recursive: true });
     mkdirSync(this.home, { recursive: true });

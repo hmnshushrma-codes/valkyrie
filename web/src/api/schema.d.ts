@@ -515,6 +515,31 @@ export interface components {
             /** Format: int64 */
             bytes_total: number;
             current: string;
+            /**
+             * @description Apply only. Where the current file is.
+             * @enum {string}
+             */
+            phase?: "start" | "copying" | "verifying";
+            /**
+             * Format: int64
+             * @description Apply only. Bytes of the current file copied (copying) or checked (verifying).
+             */
+            file_bytes?: number;
+            /**
+             * Format: int64
+             * @description Apply only. Size of the current file.
+             */
+            file_size?: number;
+            /**
+             * Format: int64
+             * @description Apply only. Copy speed over the last few seconds; absent until it can be measured.
+             */
+            bytes_per_sec?: number;
+            /**
+             * Format: int64
+             * @description Apply only. Estimated seconds left; absent if unknown.
+             */
+            eta_seconds?: number;
         };
         Job: {
             id: string;

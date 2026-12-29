@@ -25,6 +25,45 @@ type progress struct {
 	BytesDone  int64  `json:"bytes_done"`
 	BytesTotal int64  `json:"bytes_total"`
 	Current    string `json:"current"`
+
+	// Apply only: the file being copied, and how fast the run is going.
+	Phase       string `json:"phase,omitempty"` // start, copying or verifying
+	FileBytes   int64  `json:"file_bytes,omitempty"`
+	FileSize    int64  `json:"file_size,omitempty"`
+	BytesPerSec int64  `json:"bytes_per_sec,omitempty"` // 0 until there is enough to measure
+	ETASeconds  int64  `json:"eta_seconds,omitempty"`   // 0 if unknown
+}
+
+// speedMeter measures bytes per second over the last few seconds, so the
+// figure follows real changes (a slow drive, a run of small files) without
+// jumping on every update.
+type speedMeter struct {
+	samples []speedSample
+}
+
+type speedSample struct {
+	at    time.Time
+	bytes int64
+}
+
+const (
+	speedWindow = 5 * time.Second
+	speedMin    = 500 * time.Millisecond // shortest span worth a figure
+)
+
+func (m *speedMeter) add(now time.Time, bytes int64) int64 {
+	if n := len(m.samples); n == 0 || now.Sub(m.samples[n-1].at) >= 100*time.Millisecond {
+		m.samples = append(m.samples, speedSample{now, bytes})
+	}
+	for len(m.samples) > 2 && now.Sub(m.samples[1].at) >= speedWindow {
+		m.samples = m.samples[1:]
+	}
+	first := m.samples[0]
+	span := now.Sub(first.at)
+	if span < speedMin || bytes <= first.bytes {
+		return 0
+	}
+	return int64(float64(bytes-first.bytes) / span.Seconds())
 }
 
 type jobResult struct {

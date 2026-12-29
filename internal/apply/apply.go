@@ -50,11 +50,22 @@ var (
 	ErrAlreadyApplied = errors.New("this manifest was already applied")
 )
 
-// Progress reports one file starting.
+// Phases of one file, as Progress reports them.
+const (
+	PhaseStart  = "start"     // about to copy; Bytes is 0
+	PhaseCopy   = "copying"   // Bytes copied so far
+	PhaseVerify = "verifying" // Bytes of the copy checked so far
+)
+
+// Progress reports one file starting, then its copy and its check moving
+// along, at most once per chunk.
 type Progress struct {
 	Row   int // 1-based manifest row
 	Total int
 	Path  string
+	Phase string
+	Bytes int64 // of this file, in this phase
+	Size  int64 // of this file
 }
 
 // Options configure a run.
@@ -386,6 +397,36 @@ func hashFile(ctx context.Context, p string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
+// hashFileWith is hashFile reading in chunks of size chunk, calling read
+// with the bytes hashed so far after each one.
+func hashFileWith(ctx context.Context, p string, chunk int, read func(int64)) (string, error) {
+	f, err := os.Open(p)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.CopyBuffer(h, &countReader{r: ctxReader{ctx, f}, read: read}, make([]byte, chunk)); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+type countReader struct {
+	r    io.Reader
+	n    int64
+	read func(int64)
+}
+
+func (c *countReader) Read(p []byte) (int, error) {
+	k, err := c.r.Read(p)
+	if k > 0 {
+		c.n += int64(k)
+		c.read(c.n)
+	}
+	return k, err
+}
+
 type ctxReader struct {
 	ctx context.Context
 	r   io.Reader
@@ -453,9 +494,7 @@ func (a *applier) run() error {
 		if err := a.ctx.Err(); err != nil {
 			return err
 		}
-		if a.opt.Progress != nil {
-			a.opt.Progress(Progress{Row: i + 1, Total: len(a.rows), Path: a.rows[i].Source})
-		}
+		a.tell(i+1, PhaseStart, 0)
 		if err := a.copyRow(i); err != nil {
 			return err
 		}
@@ -520,6 +559,15 @@ func (a *applier) lost() bool {
 }
 
 // copyRow copies one file. It returns an error only when the run must stop.
+// tell reports progress on manifest row n (1-based).
+func (a *applier) tell(n int, phase string, b int64) {
+	if a.opt.Progress == nil {
+		return
+	}
+	e := &a.rows[n-1]
+	a.opt.Progress(Progress{Row: n, Total: len(a.rows), Path: e.Source, Phase: phase, Bytes: b, Size: e.Size})
+}
+
 func (a *applier) copyRow(i int) error {
 	err := a.copyOne(i)
 	var re rowError
@@ -586,7 +634,7 @@ func (a *applier) copyOne(i int) error {
 		}
 		return err
 	}
-	if err := a.verify(tmp, e, info); err != nil {
+	if err := a.verify(n, tmp, e, info); err != nil {
 		clear()
 		return err
 	}
@@ -686,7 +734,7 @@ func (a *applier) copyExclusive(n int, e *plan.Entry, src *os.File, info fs.File
 		}
 		return err
 	}
-	if err := a.verify(final, e, info); err != nil {
+	if err := a.verify(n, final, e, info); err != nil {
 		clear()
 		return err
 	}
@@ -774,6 +822,7 @@ func (a *applier) copyData(n int, e *plan.Entry, src *os.File, dst *os.File) err
 				return err
 			}
 			total += int64(k)
+			a.tell(n, PhaseCopy, total)
 			if first {
 				first = false
 				if err := a.hook("during-copy", n); err != nil {
@@ -802,8 +851,9 @@ func (a *applier) copyData(n int, e *plan.Entry, src *os.File, dst *os.File) err
 
 // verify re-reads the written file, checks its hash, then copies the
 // source's modification time onto it.
-func (a *applier) verify(p string, e *plan.Entry, info fs.FileInfo) error {
-	h, err := hashFile(a.ctx, p)
+func (a *applier) verify(n int, p string, e *plan.Entry, info fs.FileInfo) error {
+	a.tell(n, PhaseVerify, 0)
+	h, err := hashFileWith(a.ctx, p, a.chunk, func(b int64) { a.tell(n, PhaseVerify, b) })
 	if err != nil {
 		return err
 	}
