@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -357,7 +358,12 @@ func TestDSNEscapes(t *testing.T) {
 		t.Fatalf("dsn %s", d)
 	}
 	// A folder with those characters works end to end.
-	p := filepath.Join(t.TempDir(), "we?ird#na%me", FileName)
+	// Windows forbids ? in file names; # and % are fine everywhere.
+	name := "we?ird#na%me"
+	if runtime.GOOS == "windows" {
+		name = "we&ird#na%me"
+	}
+	p := filepath.Join(t.TempDir(), name, FileName)
 	db := mustOpen(t, p)
 	db.Close()
 	if _, err := os.Stat(p); err != nil {

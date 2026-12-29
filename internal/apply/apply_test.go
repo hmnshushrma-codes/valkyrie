@@ -679,11 +679,18 @@ func TestUndoIgnoresPathsOutsideDestination(t *testing.T) {
 
 func TestDriveLostThenResume(t *testing.T) {
 	e := newEnv(t)
-	away := e.src + "-unplugged"
+	// "Unplug" a drive by renaming its folder. Windows can't rename a folder
+	// that holds an open file, and the current source file is still open at
+	// this point, so there the destination drive goes away instead.
+	gone := e.src
+	if runtime.GOOS == "windows" {
+		gone = e.dst
+	}
+	away := gone + "-unplugged"
 	target := e.copyRows()[2]
 	_, err := e.apply(func(step string, n int) error {
 		if step == "before-done" && n == target {
-			if err := os.Rename(e.src, away); err != nil {
+			if err := os.Rename(gone, away); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -692,7 +699,7 @@ func TestDriveLostThenResume(t *testing.T) {
 	if !errors.Is(err, ErrDriveLost) {
 		t.Fatalf("got %v", err)
 	}
-	if err := os.Rename(away, e.src); err != nil {
+	if err := os.Rename(away, gone); err != nil {
 		t.Fatal(err)
 	}
 	rep, err := e.apply(nil)

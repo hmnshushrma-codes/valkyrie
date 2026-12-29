@@ -58,7 +58,9 @@ export class Server {
     });
     this.proc.stdout.on("data", (d: Buffer) => (this.out += d.toString()));
     this.proc.stderr.on("data", (d: Buffer) => (this.out += d.toString()));
-    await this.waitFor(/running at (http:\/\/127\.0\.0\.1:\d+)/);
+    // The address and the one-time link can arrive in separate chunks
+    // (Windows pipes split them), so wait for the link, which comes last.
+    await this.waitFor(/http:\/\/127\.0\.0\.1:\d+\/#code=[\w-]+/);
     this.url = /running at (http:\/\/127\.0\.0\.1:\d+)/.exec(this.out)![1]!;
     this.link = /(http:\/\/127\.0\.0\.1:\d+\/#code=[\w-]+)/.exec(this.out)![1]!;
     return this;

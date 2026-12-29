@@ -332,6 +332,16 @@ test("profile: choose the guide's voice character", async ({ page, context }, in
   const box = new Sandbox();
   const server = await new Server(box).start();
   const g = await guard(context, page);
+  // Record every clip the app asks to play (kept across reloads).
+  await page.addInitScript(() => {
+    const w = window as unknown as { __played: string[] };
+    w.__played = [];
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function (this: HTMLMediaElement) {
+      w.__played.push(this.src);
+      return play.call(this);
+    };
+  });
   try {
     await startApp(page, server);
     await page.getByRole("button", { name: "Start" }).click();
@@ -340,19 +350,23 @@ test("profile: choose the guide's voice character", async ({ page, context }, in
     await expect(page.getByRole("radio", { name: "Tara" })).toBeChecked();
     await screen(page, info, "21-profile");
 
-    // Choosing a voice fetches that character's clip from the server, as audio.
-    const clip = page.waitForResponse((r) => r.url().endsWith("/voice/leo/welcome.m4a"));
+    // Choosing a voice plays that character's clip. Browsers load audio
+    // through their own media stacks (WebKit on Linux uses GStreamer, Firefox
+    // may refuse AAC), so watch what the app asks to play, not the network.
+    const played = () => page.evaluate(() => (window as unknown as { __played: string[] }).__played);
     await page.getByRole("radio", { name: "Leo" }).check();
-    const res = await clip;
-    expect([200, 206]).toContain(res.status()); // browsers fetch audio in byte ranges
-    expect(res.headers()["content-type"]).toBe("audio/mp4");
+    await expect.poll(played).toContainEqual(expect.stringMatching(/\/voice\/leo\/welcome\.m4a$/));
     expect(await page.evaluate(() => localStorage.getItem("valkyrie.voice"))).toBe("leo");
 
+    // The server sends the clip as audio, whatever the browser does with it.
+    const res = await page.request.get(new URL("voice/leo/welcome.m4a", server.url + "/").href);
+    expect(res.status()).toBe(200);
+    expect(res.headers()["content-type"]).toBe("audio/mp4");
+
     // The choice sticks after a reload, and the guide uses it.
-    const again = page.waitForResponse((r) => r.url().endsWith("/voice/leo/welcome.m4a"));
     await page.reload();
-    await again;
     await expect(page.getByRole("radio", { name: "Leo" })).toBeChecked();
+    await expect.poll(played).toContainEqual(expect.stringMatching(/\/voice\/leo\/welcome\.m4a$/));
 
     // Profile returns to where you were.
     await page.getByRole("button", { name: "Profile" }).click();

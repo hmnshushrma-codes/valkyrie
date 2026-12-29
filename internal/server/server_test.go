@@ -691,7 +691,17 @@ func TestResumeAfterServerStops(t *testing.T) {
 	p := e.plan(id)
 	var j jobView
 	e.call("POST", "/plans/"+id+"/apply", map[string]any{"confirm": map[string]any{"files": p.Counts.Copy, "bytes": p.CopyBytes}}, 202, &j)
-	time.Sleep(450 * time.Millisecond)
+	// Stop once two files are done, however fast or slow the machine is.
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		var cur jobView
+		e.call("GET", "/jobs/"+j.ID, nil, 200, &cur)
+		if cur.Progress.Done >= 2 {
+			break
+		}
+		if time.Now().After(deadline) || cur.Status != jobRunning {
+			t.Fatalf("job never got going: %+v", cur)
+		}
+	}
 	e.stop() // cancels the job; the journal stays
 	e.s = nil
 	e.cfg.FileDelay = 0
